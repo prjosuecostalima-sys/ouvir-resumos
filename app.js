@@ -102,7 +102,7 @@ async function openBook(code, pageN, opts = {}) {
   const meta = INDEX.find(x => x.code === code);
   if (meta && meta.a) {
     try {
-      const u = `audio/${code}/t.json?v=${meta.a}`, c = await caches.open('audio-' + code);
+      const u = `${abase(code)}${code}/t.json?v=${meta.a}`, c = await caches.open('audio-' + code);
       let r = await c.match(u); if (!r) { r = await fetch(u); if (r.ok) c.put(u, r.clone()); }
       if (r.ok) BOOK.audioT = await r.json();
     } catch (e) {}
@@ -203,9 +203,10 @@ function advance(g) {
 // ---------- áudio gravado (voz neural) ----------
 const AU = new Audio(); AU.preload = 'auto';
 let AUI = -1, curURL = null, PRE = null;
+const abase = code => ((INDEX.find(b => b.code === code) || {}).ab || 'audio/');
 const hasAudio = () => !!(BOOK && BOOK.audioT);
 async function audioBlob(code, n) {
-  const url = `audio/${code}/${n}.mp3`;
+  const url = `${abase(code)}${code}/${n}.mp3`;
   try {
     const c = await caches.open('audio-' + code); let r = await c.match(url);
     if (!r) { r = await fetch(url); if (!r.ok) return null; c.put(url, r.clone()); }
@@ -538,7 +539,7 @@ async function downloadAudio() {
   if (adl || !BOOK || !BOOK.audioT) return; if (!navigator.onLine) return toast('Sem internet agora.');
   adl = true; const code = BOOK.code, c = await caches.open('audio-' + code), all = Object.keys(BOOK.audioT); let k = 0, fail = 0;
   for (const n of all) {
-    const u = `audio/${code}/${n}.mp3`;
+    const u = `${abase(code)}${code}/${n}.mp3`;
     if (!(await c.match(u))) { try { const r = await fetch(u); if (r.ok) await c.put(u, r); else fail++; } catch (e) { fail++; } }
     if (++k % 10 === 0) { const el = $('#s-aust'); if (el) el.textContent = `Baixando… ${k} de ${all.length}`; }
   }
