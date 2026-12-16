@@ -74,3 +74,4 @@ footer#player{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--
 #toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(70px + env(safe-area-inset-top));z-index:30;background:#1d2330;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;text-align:center}
 .empty{color:var(--mut);text-align:center;padding:40px 10px}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+.bk small b.vz{font-weight:600;color:var(--acc)}

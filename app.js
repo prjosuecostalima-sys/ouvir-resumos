@@ -82,7 +82,7 @@ function showLibrary() {
   const card = b => {
     const p = S.pos[b.code];
     return `<button class="bk" data-code="${esc(b.code)}"><span class="cd">${esc(b.code.length > 5 ? b.code.slice(0, 4) : b.code)}</span>
-      <span><b>${esc(b.title)}</b><small>${esc(b.pt)}${b.pt ? ' · ' : ''}${b.n} páginas</small></span>
+      <span><b>${esc(b.title)}</b><small>${esc(b.pt)}${b.pt ? ' · ' : ''}${b.n} páginas${b.a ? ' · <b class="vz">voz gravada</b>' : ''}</small></span>
       <span class="pr">${p ? 'pág. ' + esc(p.n) : ''}</span></button>`;
   };
   main.innerHTML = `<div class="lib">
@@ -99,6 +99,15 @@ async function openBook(code, pageN, opts = {}) {
   stopIfLeaving(code);
   if (!BOOK || BOOK.code !== code) { REP = false; SI = -1; }
   BOOK = b; BOOK.sent = b.pages.map(p => sentences(p[2]));
+  const meta = INDEX.find(x => x.code === code);
+  if (meta && meta.a) {
+    try {
+      const u = `audio/${code}/t.json?v=${meta.a}`, c = await caches.open('audio-' + code);
+      let r = await c.match(u); if (!r) { r = await fetch(u); if (r.ok) c.put(u, r.clone()); }
+      if (r.ok) BOOK.audioT = await r.json();
+    } catch (e) {}
+  }
+  AUI = -1;
   header(true);
   if (location.hash !== '#' + code) history.pushState(null, '', '#' + code);
   $('#chap').innerHTML = b.chapters.map((c, i) => `<option value="${c[1]}">${esc(c[0])}</option>`).join('');
@@ -191,14 +200,80 @@ function advance(g) {
   }
   speakStep();
 }
+// ---------- áudio gravado (voz neural) ----------
+const AU = new Audio(); AU.preload = 'auto';
+let AUI = -1, curURL = null, PRE = null;
+const hasAudio = () => !!(BOOK && BOOK.audioT);
+async function audioBlob(code, n) {
+  const url = `audio/${code}/${n}.mp3`;
+  try {
+    const c = await caches.open('audio-' + code); let r = await c.match(url);
+    if (!r) { r = await fetch(url); if (!r.ok) return null; c.put(url, r.clone()); }
+    return URL.createObjectURL(await r.blob());
+  } catch (e) {
+    try { const r = await fetch(url); if (r.ok) return URL.createObjectURL(await r.blob()); } catch (e2) {}
+    return null;
+  }
+}
+function prefetch(i) {
+  if (!hasAudio() || i >= BOOK.pages.length) return;
+  const n = BOOK.pages[i][0]; if (!BOOK.audioT[n]) return;
+  PRE = {code: BOOK.code, i, p: audioBlob(BOOK.code, n)};
+}
+async function auPlay(i, k) {
+  const g = ++GEN, n = BOOK.pages[i][0], code = BOOK.code;
+  let url = null;
+  if (BOOK.audioT[n]) url = (PRE && PRE.i === i && PRE.code === code) ? await PRE.p : await audioBlob(code, n);
+  PRE = null;
+  if (g !== GEN || !PLAY) { if (url) URL.revokeObjectURL(url); return; }
+  if (!url) {
+    if (!BOOK.audioT[n] && !REP && i + 1 < BOOK.pages.length) { setCur(i + 1, false); return auPlay(i + 1, -1); }
+    stop(); toast(navigator.onLine ? 'Sem áudio para esta página.' : 'Sem internet e o áudio desta página ainda não foi baixado.'); return;
+  }
+  if (curURL) URL.revokeObjectURL(curURL); curURL = url; AUI = i;
+  AU.src = url; AU.loop = REP; AU.playbackRate = S.prefs.rate; AU.preservesPitch = true;
+  const T = BOOK.audioT[n];
+  if (k >= 0 && T && T.t[k + 1] != null) AU.addEventListener('loadedmetadata', () => { AU.currentTime = T.t[k + 1]; }, {once: true});
+  try { await AU.play(); } catch (e) { PLAY = false; updPlayer(); toast('Toque em ▶ para tocar.'); return; }
+  mediaMeta(n); prefetch(i + 1);
+}
+AU.addEventListener('ended', () => {
+  if (!PLAY || !hasAudio()) return;
+  if (REP) { AU.currentTime = 0; AU.play(); return; }
+  if (CUR + 1 < BOOK.pages.length) { setCur(CUR + 1, false); auPlay(CUR, -1); } else { stop(); toast('Fim do livro.'); }
+});
+AU.addEventListener('timeupdate', () => {
+  if (!hasAudio() || AUI !== CUR) return;
+  const T = BOOK.audioT[BOOK.pages[CUR][0]]; if (!T) return;
+  let k = 0; while (k + 1 < T.t.length && T.t[k + 1] <= AU.currentTime + 0.05) k++;
+  const s = k - 1;
+  if (s !== markSent.last) { markSent.last = s; if (T.t.length - 1 === BOOK.sent[CUR].length) markSent(CUR, s); }
+});
+function mediaMeta(n) {
+  if (!('mediaSession' in navigator)) return;
+  try { navigator.mediaSession.metadata = new MediaMetadata({title: 'Page ' + n, artist: BOOK.title, album: 'Ouvir Resumos',
+    artwork: [{src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png'}]}); } catch (e) {}
+}
+if ('mediaSession' in navigator) {
+  const ms = navigator.mediaSession, h = (a, f) => { try { ms.setActionHandler(a, f); } catch (e) {} };
+  h('play', () => { if (!PLAY) $('#play').click(); });
+  h('pause', () => { if (PLAY) stop(); });
+  h('nexttrack', () => jump(1));
+  h('previoustrack', () => jump(-1));
+}
+
 function play(fromSent) {
+  if (hasAudio()) {
+    PLAY = true; SI = fromSent != null ? fromSent : -1; setCur(CUR, false); updPlayer();
+    return auPlay(CUR, SI);
+  }
   if (!SS) return toast('Este navegador não tem voz.');
   GEN++; SS.cancel(); PLAY = true;
   SI = fromSent != null ? fromSent : -1;
   setCur(CUR, false); keepAwake(true); updPlayer();
   speakStep();
 }
-function stop() { GEN++; PLAY = false; if (SS) SS.cancel(); markSent(-1, -1); keepAwake(false); updPlayer(); }
+function stop() { GEN++; PLAY = false; AU.pause(); if (SS) SS.cancel(); markSent(-1, -1); keepAwake(false); updPlayer(); }
 function stopIfLeaving(code) { if (PLAY && (!BOOK || BOOK.code !== code)) stop(); }
 function jump(d) {
   if (!BOOK) return;
@@ -214,7 +289,7 @@ async function keepAwake(on) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (wakeLock) wakeLock = null;
-  if (PLAY) { keepAwake(true); if (!SS.speaking) { GEN++; SS.cancel(); speakStep(); } }
+  if (PLAY && !hasAudio()) { keepAwake(true); if (!SS.speaking) { GEN++; SS.cancel(); speakStep(); } }
   syncSoon(500);
 });
 function updPlayer() {
@@ -322,12 +397,13 @@ function settings() {
     <input type="text" id="s-logos" value="${esc((S.logos[BOOK.code] && S.logos[BOOK.code].v) || BOOK.logos || 'iv-' + BOOK.code.toLowerCase())}" autocapitalize="off" autocomplete="off">
     <p class="note">Se o link da página abrir o livro errado, abra o livro no biblia.com e copie o trecho do endereço depois de /books/ (ex.: iv-da).</p>
     <label for="s-cat">Aba</label><select id="s-cat"><option value="egw">Ellen White</option><option value="teo">Teologia e outros</option></select>
+    ${BOOK.audioT ? '<label>Voz gravada (Bella)</label><p class="note" id="s-aust">Verificando…</p><div class="row"><button class="btn pri" id="s-audl">Baixar áudio deste livro</button><button class="btn" id="s-aurm">Apagar áudio do aparelho</button></div>' : ''}
     ${S.ub[BOOK.code] ? '<div class="row"><button class="btn" id="s-delbk">Apagar este livro</button></div>' : ''}` : '';
   sheet(`<h3>Ajustes</h3>
     <label for="s-voice">Voz em inglês</label>
     <select id="s-voice">${vopts || '<option>Nenhuma voz encontrada</option>'}</select>
     <div class="row"><button class="btn" id="s-test">Ouvir amostra</button></div>
-    <p class="note">As vozes mais bonitas são as “Premium” do iPhone (recomendo <b>Ava (Premium)</b> ou <b>Zoe (Premium)</b>). Baixe em Ajustes › Acessibilidade › Conteúdo Falado › Vozes › Inglês, depois feche e abra este app. Depois de baixadas, funcionam sem internet.</p>
+    <p class="note">Esta voz só é usada nos livros sem voz gravada. Os livros marcados “voz gravada” usam a voz Bella, que toca também com a tela bloqueada.</p>
     <label for="s-rate">Velocidade: <span id="s-rv">${p.rate}</span>×</label>
     <input type="range" id="s-rate" min="0.6" max="1.6" step="0.05" value="${p.rate}" style="width:100%">
     <label class="chk"><input type="checkbox" id="s-num" ${p.readNum ? 'checked' : ''}> Ler o número da página</label>
@@ -350,7 +426,7 @@ function settings() {
     <div class="row"><button class="btn" data-close>Fechar</button></div>`);
   if (BOOK) $('#s-cat').value = (S.cats[BOOK.code] && S.cats[BOOK.code].v) || (S.ub[BOOK.code] ? S.ub[BOOK.code].cat : BOOK.cat || 'egw');
   $('#s-sleep').value = sleepT ? sleepT.min : '0';
-  offlineStatus();
+  offlineStatus(); audioStatus();
   $('#sheetin').onchange = e => {
     const t = e.target, id = t.id;
     if (id === 's-voice') S.prefs.voice = t.value;
@@ -359,7 +435,7 @@ function settings() {
     else if (id === 's-sword') { S.prefs.showWord = t.checked; if (BOOK) { renderBook(); setCur(CUR, false); } }
     else if (id === 's-wake') S.prefs.wake = t.checked;
     else if (id === 's-link') { S.prefs.link = t.value; if (BOOK) renderBook(), setCur(CUR, false); }
-    else if (id === 's-rate') { S.prefs.rate = +t.value; updPlayer(); }
+    else if (id === 's-rate') { S.prefs.rate = +t.value; AU.playbackRate = S.prefs.rate; updPlayer(); }
     else if (id === 's-logos') { S.logos[BOOK.code] = {v: t.value.trim(), t: now()}; save(); renderBook(); setCur(CUR, false); return; }
     else if (id === 's-cat') { setCat(BOOK.code, t.value); return; }
     else if (id === 's-tok') { S.gh.token = t.value.trim(); save(false); return; }
@@ -374,6 +450,8 @@ function settings() {
     else if (t.id === 's-sync') { S.gh.token = $('#s-tok').value.trim(); save(false); $('#s-ss').textContent = 'Sincronizando…'; $('#s-ss').textContent = await syncNow(true); }
     else if (t.id === 's-dl') downloadAll(true);
     else if (t.id === 's-copy') copyHL();
+    else if (t.id === 's-audl') downloadAudio();
+    else if (t.id === 's-aurm') { await caches.delete('audio-' + BOOK.code); audioStatus(); toast('Áudio apagado do aparelho.'); }
     else if (t.id === 's-delbk') { if (t.dataset.ok) { const c = BOOK.code; S.ub[c] = {del: 1, t: now()}; save(); await ubDel(c); closeSheet(); showLibrary(); } else { t.dataset.ok = 1; t.textContent = 'Toque de novo para apagar'; } }
   };
 }
@@ -449,6 +527,24 @@ function parseBook(txt, title, pt) {
 }
 
 // ---------- offline ----------
+async function audioStatus() {
+  const el = $('#s-aust'); if (!el || !BOOK || !BOOK.audioT) return;
+  const c = await caches.open('audio-' + BOOK.code), keys = new Set((await c.keys()).map(r => new URL(r.url).pathname.split('/').pop()));
+  const all = Object.keys(BOOK.audioT), ok = all.filter(n => keys.has(n + '.mp3')).length;
+  el.textContent = `${ok} de ${all.length} páginas no aparelho.` + (ok === all.length ? ' Pronto para ouvir sem internet.' : ` (O livro inteiro tem uns ${Math.round(all.length * 0.14)} MB.)`);
+}
+let adl = false;
+async function downloadAudio() {
+  if (adl || !BOOK || !BOOK.audioT) return; if (!navigator.onLine) return toast('Sem internet agora.');
+  adl = true; const code = BOOK.code, c = await caches.open('audio-' + code), all = Object.keys(BOOK.audioT); let k = 0, fail = 0;
+  for (const n of all) {
+    const u = `audio/${code}/${n}.mp3`;
+    if (!(await c.match(u))) { try { const r = await fetch(u); if (r.ok) await c.put(u, r); else fail++; } catch (e) { fail++; } }
+    if (++k % 10 === 0) { const el = $('#s-aust'); if (el) el.textContent = `Baixando… ${k} de ${all.length}`; }
+  }
+  adl = false; audioStatus(); toast(fail ? `Terminou, mas ${fail} páginas falharam. Toque de novo para tentar.` : 'Áudio do livro baixado.');
+}
+
 async function offlineStatus() {
   const el = $('#s-off'); if (!el) return;
   if (!('caches' in window)) { el.textContent = 'Este navegador não guarda arquivos offline.'; return; }
@@ -527,16 +623,20 @@ $('#back').addEventListener('click', () => { if (PLAY) stop(); history.pushState
 $('#gear').addEventListener('click', settings);
 $('#chap').addEventListener('change', e => { const i = +e.target.value; setCur(i, false); const c = document.getElementById('c' + i); (c || document.getElementById('p' + i)).scrollIntoView(); if (PLAY) play(-1); });
 $('#goto').addEventListener('submit', e => { e.preventDefault(); const n = +$('#gopg').value; if (!n || !BOOK) return; const i = BOOK.pages.findIndex(p => p[0] >= n); if (i < 0) return toast('Página não encontrada.'); setCur(i, true, true); if (BOOK.pages[i][0] !== n) toast('A página ' + n + ' não tem resumo; fui para a ' + BOOK.pages[i][0] + '.'); $('#gopg').blur(); if (PLAY) play(-1); });
-$('#play').addEventListener('click', () => PLAY ? stop() : play(SI >= 0 ? SI : -1));
+$('#play').addEventListener('click', () => {
+  if (PLAY) return stop();
+  if (hasAudio() && AUI === CUR && curURL && AU.currentTime > 0 && !AU.ended) { PLAY = true; GEN++; AU.loop = REP; AU.play().catch(() => {}); updPlayer(); return; }
+  play(SI >= 0 ? SI : -1);
+});
 $('#prev').addEventListener('click', () => jump(-1));
 $('#next').addEventListener('click', () => jump(1));
 $('#rep').addEventListener('click', () => {
-  REP = !REP; const el = document.getElementById('p' + CUR);
+  REP = !REP; AU.loop = REP; const el = document.getElementById('p' + CUR);
   if (el) { if (REP) loopMark(el); else { const l = el.querySelector('.loop'); if (l) l.remove(); } }
   toast(REP ? 'Repetindo a página ' + BOOK.pages[CUR][0] + ' sem parar.' : 'Repetição desligada.'); updPlayer();
 });
 const RATES = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5];
-$('#rate').addEventListener('click', () => { const i = RATES.findIndex(r => r >= S.prefs.rate - 0.001); S.prefs.rate = RATES[(i + 1) % RATES.length]; save(false); updPlayer(); toast('Velocidade ' + S.prefs.rate + '× (vale a partir da próxima frase)'); });
+$('#rate').addEventListener('click', () => { const i = RATES.findIndex(r => r >= S.prefs.rate - 0.001); S.prefs.rate = RATES[(i + 1) % RATES.length]; AU.playbackRate = S.prefs.rate; save(false); updPlayer(); toast('Velocidade ' + S.prefs.rate + '× (vale a partir da próxima frase)'); });
 main.addEventListener('click', e => {
   const t = e.target;
   const bk = t.closest('.bk'); if (bk) return openBook(bk.dataset.code);
