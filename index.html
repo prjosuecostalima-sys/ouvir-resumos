@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ouvir Resumos</title>
+<meta name="theme-color" content="#1b3a6b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Resumos">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div id="bar">
+    <button id="back" class="ib" aria-label="Voltar" hidden>‹</button>
+    <h1 id="ttl">Ouvir Resumos</h1>
+    <button id="gear" class="ib" aria-label="Ajustes">⚙︎</button>
+  </div>
+  <nav id="tabs">
+    <button data-tab="egw" class="on">Ellen White</button>
+    <button data-tab="teo">Teologia e outros</button>
+    <button data-tab="hl">Destaques</button>
+  </nav>
+  <div id="bookbar" hidden>
+    <select id="chap" aria-label="Capítulo"></select>
+    <form id="goto"><input id="gopg" type="number" inputmode="numeric" placeholder="Pág." aria-label="Ir para a página"><button>Ir</button></form>
+  </div>
+</header>
+
+<main id="main"></main>
+
+<div id="selbar" hidden>
+  <button data-c="y" class="sw y" aria-label="Amarelo"></button>
+  <button data-c="g" class="sw g" aria-label="Verde"></button>
+  <button data-c="b" class="sw b" aria-label="Azul"></button>
+  <button data-c="p" class="sw p" aria-label="Rosa"></button>
+  <span>Destacar</span>
+</div>
+
+<footer id="player" hidden>
+  <div id="now"><span id="nowpg"></span><span id="nowbk"></span></div>
+  <div id="ctl">
+    <button id="prev" class="ib" aria-label="Página anterior">⏮</button>
+    <button id="play" class="big" aria-label="Tocar">▶</button>
+    <button id="next" class="ib" aria-label="Próxima página">⏭</button>
+    <button id="rep" class="pill" aria-label="Repetir esta página sem parar">∞ Repetir</button>
+    <button id="rate" class="pill" aria-label="Velocidade">1.0×</button>
+  </div>
+</footer>
+
+<div id="sheet" hidden><div id="sheetin"></div></div>
+<div id="toast" hidden></div>
+<input id="file" type="file" accept=".md,.txt,text/plain,text/markdown" hidden>
+<script src="app.js"></script>
+</body>
+</html>

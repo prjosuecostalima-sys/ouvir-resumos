@@ -1,0 +1,563 @@
+{
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now = () => Date.now();
+const SS = window.speechSynthesis;
+
+// ---------- estado salvo ----------
+const KEY = 'ouvir.v1';
+const DEF = {prefs:{voice:'',rate:1,readNum:true,readWord:false,showWord:true,wake:true,link:'biblia'},
+  pos:{}, cats:{}, logos:{}, hl:{}, ub:{}, gh:{token:'',gist:'',last:0}};
+let S;
+try { S = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEY) || '{}')); }
+catch (e) { S = structuredClone(DEF); }
+S.prefs = Object.assign({}, DEF.prefs, S.prefs);
+const save = (sync = true) => {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+  if (sync) syncSoon();
+};
+
+// ---------- IndexedDB para livros adicionados ----------
+const idb = new Promise((res, rej) => {
+  const r = indexedDB.open('ouvir', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('books');
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+const dbDo = (mode, fn) => idb.then(db => new Promise((res, rej) => {
+  const t = db.transaction('books', mode), st = t.objectStore('books'); const r = fn(st);
+  t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error);
+}));
+const ubGet = code => dbDo('readonly', st => st.get(code));
+const ubPut = book => dbDo('readwrite', st => st.put(book, book.code));
+const ubDel = code => dbDo('readwrite', st => st.delete(code));
+
+// ---------- dados ----------
+let INDEX = [];          // livros embutidos
+let BOOK = null;         // livro aberto
+let TAB = 'egw';
+const allBooks = () => {
+  const user = Object.entries(S.ub).filter(([, v]) => !v.del).map(([code, v]) =>
+    ({code, title: v.title, pt: v.pt || '', cat: v.cat, n: v.n, first: v.first, last: v.last, user: true}));
+  return INDEX.concat(user).map(b => Object.assign({}, b, {cat: (S.cats[b.code] && S.cats[b.code].v) || b.cat}));
+};
+async function loadIndex() {
+  try { INDEX = await (await fetch('books/index.json', {cache: 'no-cache'})).json(); }
+  catch (e) { INDEX = []; }
+}
+async function loadBook(code) {
+  if (S.ub[code]) return await ubGet(code);
+  const meta = INDEX.find(b => b.code === code);
+  const r = await fetch('books/' + code + '.json?v=' + (meta ? meta.v : ''));
+  return r.json();
+}
+
+// ---------- frases ----------
+function sentences(t) {
+  const out = t.match(/[^.!?]+(?:[.!?]+[”’"')\]]*)+\s*|[^.!?]+$/g) || [t];
+  const res = [];
+  for (const s of out) { const x = s.trim(); if (!x) continue;
+    if (res.length && x.length < 4) res[res.length - 1] += ' ' + x; else res.push(x); }
+  return res;
+}
+
+// ---------- telas ----------
+const main = $('#main');
+function setTab(t) {
+  TAB = t;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  showLibrary();
+}
+function header(inBook) {
+  $('#back').hidden = !inBook; $('#tabs').hidden = inBook; $('#bookbar').hidden = !inBook;
+  $('#ttl').textContent = inBook ? BOOK.title : 'Ouvir Resumos';
+}
+function showLibrary() {
+  stopIfLeaving();
+  BOOK = null; header(false);
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  if (TAB === 'hl') return showHighlights();
+  const list = allBooks().filter(b => b.cat === TAB);
+  const recent = list.filter(b => S.pos[b.code]).sort((a, b) => S.pos[b.code].t - S.pos[a.code].t).slice(0, 3);
+  const card = b => {
+    const p = S.pos[b.code];
+    return `<button class="bk" data-code="${esc(b.code)}"><span class="cd">${esc(b.code.length > 5 ? b.code.slice(0, 4) : b.code)}</span>
+      <span><b>${esc(b.title)}</b><small>${esc(b.pt)}${b.pt ? ' · ' : ''}${b.n} páginas</small></span>
+      <span class="pr">${p ? 'pág. ' + esc(p.n) : ''}</span></button>`;
+  };
+  main.innerHTML = `<div class="lib">
+    ${recent.length ? '<h2>Continuar ouvindo</h2>' + recent.map(card).join('') + '<h2>Todos os livros</h2>' : ''}
+    ${list.length ? list.map(card).join('') : '<p class="empty">Nenhum livro nesta aba ainda.</p>'}
+    <div class="add"><button class="btn pri" id="addbk">+ Adicionar livro</button></div></div>`;
+  window.scrollTo(0, 0);
+}
+
+async function openBook(code, pageN, opts = {}) {
+  let b;
+  try { b = await loadBook(code); } catch (e) { toast('Este livro ainda não foi baixado para uso offline.'); return; }
+  if (!b) return toast('Livro não encontrado.');
+  stopIfLeaving(code);
+  if (!BOOK || BOOK.code !== code) { REP = false; SI = -1; }
+  BOOK = b; BOOK.sent = b.pages.map(p => sentences(p[2]));
+  header(true);
+  if (location.hash !== '#' + code) history.pushState(null, '', '#' + code);
+  $('#chap').innerHTML = b.chapters.map((c, i) => `<option value="${c[1]}">${esc(c[0])}</option>`).join('');
+  renderBook();
+  const p = pageN != null ? b.pages.findIndex(x => x[0] >= pageN) : (S.pos[code] ? S.pos[code].i : 0);
+  setCur(Math.max(0, Math.min(p < 0 ? 0 : p, b.pages.length - 1)), true, opts.flash);
+  $('#player').hidden = false; updPlayer();
+}
+
+function pageHTML(p, i) {
+  const [n, w, t] = p;
+  const sent = BOOK.sent[i].map((s, k) => `<s data-s="${k}">${esc(s)}</s>`).join(' ');
+  return `<div class="pg" id="p${i}" data-i="${i}">
+    <div class="pn"><a href="${esc(logosUrl(BOOK.code, n))}" target="_blank" rel="noopener" data-n="${n}">${n}</a>
+    ${S.prefs.showWord && w ? `<i>${esc(w)}</i>` : ''}</div>
+    <div class="tx">${sent}</div></div>`;
+}
+function renderBook() {
+  const ch = new Map(BOOK.chapters.map(c => [c[1], c[0]]));
+  main.innerHTML = BOOK.pages.map((p, i) => (ch.has(i) ? `<h3 class="ch" id="c${i}">${esc(ch.get(i))}</h3>` : '') + pageHTML(p, i)).join('');
+  BOOK.pages.forEach((p, i) => paintHL(i));
+}
+function logosUrl(code, n) {
+  const res = (S.logos[code] && S.logos[code].v) || (BOOK && BOOK.code === code && BOOK.logos) || ('iv-' + code.toLowerCase());
+  return S.prefs.link === 'logos'
+    ? `https://ref.ly/logosres/${encodeURIComponent(res)}?ref=Page.p+${n}`
+    : `https://biblia.com/books/${encodeURIComponent(res)}/Page.p_${n}`;
+}
+
+// ---------- página atual ----------
+let CUR = 0;
+function setCur(i, scroll, flash) {
+  const old = document.getElementById('p' + CUR); if (old) old.classList.remove('cur');
+  const lp = old && old.querySelector('.loop'); if (lp) lp.remove();
+  CUR = i;
+  const el = document.getElementById('p' + i);
+  if (el) { el.classList.add('cur'); if (REP) loopMark(el); if (scroll) el.scrollIntoView({block: flash ? 'center' : 'start'}); }
+  const ch = BOOK.chapters.filter(c => c[1] <= i).pop(); if (ch) $('#chap').value = ch[1];
+  S.pos[BOOK.code] = {i, n: BOOK.pages[i][0], t: now()}; save(false); syncSoon(30000);
+  updPlayer();
+}
+function loopMark(el) { if (!el.querySelector('.loop')) el.querySelector('.pn').insertAdjacentHTML('beforeend', '<span class="loop">∞</span>'); }
+
+// ---------- leitura em voz alta ----------
+let PLAY = false, REP = false, SI = -1, GEN = 0, voices = [], wakeLock = null, sleepT = null, userScroll = 0;
+function loadVoices() {
+  voices = SS ? SS.getVoices().filter(v => /^en/i.test(v.lang)) : [];
+  const score = v => (/premium/i.test(v.name) ? 4 : /enhanced|improved/i.test(v.name) ? 2 : 0)
+    + (/ava|zoe|samantha|allison|susan|serena|karen|moira|tessa|kate|fiona|joelle|nicky|evelyn|female|aria|jenny|libby|sonia/i.test(v.name) ? 1 : 0)
+    + (v.localService ? 0.5 : 0);
+  voices.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+}
+if (SS) { loadVoices(); SS.addEventListener && SS.addEventListener('voiceschanged', loadVoices); }
+const pickVoice = () => voices.find(v => v.voiceURI === S.prefs.voice) || voices[0] || null;
+
+function chunkText(i, s) {
+  const [n, w] = BOOK.pages[i];
+  if (s === -1) return (S.prefs.readNum ? 'Page ' + n + '. ' : '') + (S.prefs.readWord && w ? w + '. ' : '');
+  return BOOK.sent[i][s];
+}
+function markSent(i, s) {
+  document.querySelectorAll('.tx s.now').forEach(e => e.classList.remove('now'));
+  if (s < 0) return;
+  const e = document.querySelector(`#p${i} s[data-s="${s}"]`);
+  if (e) { e.classList.add('now'); if (now() - userScroll > 6000) {
+    const r = e.getBoundingClientRect(), top = $('#top').offsetHeight, bot = innerHeight - $('#player').offsetHeight;
+    if (r.top < top + 10 || r.bottom > bot - 20) e.scrollIntoView({block: 'center', behavior: 'smooth'}); } }
+}
+function speakStep() {
+  if (!PLAY || !BOOK) return;
+  const g = GEN, txt = chunkText(CUR, SI);
+  markSent(CUR, SI);
+  if (!txt || !txt.trim()) return advance(g);
+  const u = new SpeechSynthesisUtterance(txt);
+  const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+  u.rate = S.prefs.rate;
+  u.onend = () => advance(g);
+  u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') advance(g); };
+  SS.speak(u);
+}
+function advance(g) {
+  if (g !== GEN || !PLAY) return;
+  SI++;
+  if (SI >= BOOK.sent[CUR].length) {
+    if (REP) SI = -1;
+    else if (CUR + 1 < BOOK.pages.length) { setCur(CUR + 1, false); SI = -1; }
+    else { stop(); toast('Fim do livro.'); return; }
+    setTimeout(() => g === GEN && speakStep(), REP ? 900 : 350);
+    return;
+  }
+  speakStep();
+}
+function play(fromSent) {
+  if (!SS) return toast('Este navegador não tem voz.');
+  GEN++; SS.cancel(); PLAY = true;
+  SI = fromSent != null ? fromSent : -1;
+  setCur(CUR, false); keepAwake(true); updPlayer();
+  speakStep();
+}
+function stop() { GEN++; PLAY = false; if (SS) SS.cancel(); markSent(-1, -1); keepAwake(false); updPlayer(); }
+function stopIfLeaving(code) { if (PLAY && (!BOOK || BOOK.code !== code)) stop(); }
+function jump(d) {
+  if (!BOOK) return;
+  const i = Math.max(0, Math.min(BOOK.pages.length - 1, CUR + d));
+  setCur(i, true); if (PLAY) play(-1);
+}
+async function keepAwake(on) {
+  try {
+    if (on && S.prefs.wake && 'wakeLock' in navigator) { if (!wakeLock) wakeLock = await navigator.wakeLock.request('screen'); }
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (wakeLock) wakeLock = null;
+  if (PLAY) { keepAwake(true); if (!SS.speaking) { GEN++; SS.cancel(); speakStep(); } }
+  syncSoon(500);
+});
+function updPlayer() {
+  if (!BOOK) return;
+  $('#play').textContent = PLAY ? '❚❚' : '▶'; $('#play').setAttribute('aria-label', PLAY ? 'Pausar' : 'Tocar');
+  $('#rep').classList.toggle('on', REP);
+  $('#rate').textContent = String(+S.prefs.rate.toFixed(2)) + '×';
+  $('#nowpg').textContent = 'Página ' + BOOK.pages[CUR][0] + (REP ? ' · repetindo' : '');
+  $('#nowbk').textContent = BOOK.title;
+}
+
+// ---------- destaques ----------
+function textOffset(root, node, off) {
+  const r = document.createRange(); r.setStart(root, 0); r.setEnd(node, off); return r.toString().length;
+}
+function paintHL(i) {
+  const tx = document.querySelector(`#p${i} .tx`); if (!tx) return;
+  const n = BOOK.pages[i][0];
+  const list = Object.values(S.hl).filter(h => !h.del && h.book === BOOK.code && h.page === n);
+  if (!list.length) return;
+  const full = tx.textContent;
+  for (const h of list) {
+    let a = h.a, b = h.b;
+    if (full.slice(a, b) !== h.text) { a = full.indexOf(h.text); b = a + h.text.length; }
+    if (a < 0) continue;
+    wrapRange(tx, a, b, h);
+  }
+}
+function wrapRange(root, a, b, h) {
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let pos = 0; const parts = [];
+  for (let t; (t = walk.nextNode());) {
+    const L = t.data.length, s = Math.max(a, pos), e = Math.min(b, pos + L);
+    if (s < e) parts.push([t, s - pos, e - pos]);
+    pos += L; if (pos >= b) break;
+  }
+  for (const [t, s, e] of parts) {
+    const r = document.createRange(); r.setStart(t, s); r.setEnd(t, e);
+    const m = document.createElement('mark'); m.className = h.c; m.dataset.id = h.id;
+    try { r.surroundContents(m); } catch (err) {}
+  }
+}
+function repaint(i) {
+  const el = document.getElementById('p' + i); if (!el) return;
+  const tmp = document.createElement('div'); tmp.innerHTML = pageHTML(BOOK.pages[i], i);
+  el.replaceWith(tmp.firstElementChild); paintHL(i);
+  if (i === CUR) { document.getElementById('p' + i).classList.add('cur'); if (REP) loopMark(document.getElementById('p' + i)); }
+}
+let SEL = null;
+document.addEventListener('selectionchange', () => {
+  const s = getSelection();
+  if (!BOOK || !s.rangeCount || s.isCollapsed) { SEL = null; $('#selbar').hidden = true; return; }
+  const r = s.getRangeAt(0);
+  const tx = (r.startContainer.parentElement || r.startContainer).closest && (r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer).closest('.tx');
+  const tx2 = (r.endContainer.nodeType === 3 ? r.endContainer.parentElement : r.endContainer).closest('.tx');
+  if (!tx || tx !== tx2) { SEL = null; $('#selbar').hidden = true; return; }
+  const a = textOffset(tx, r.startContainer, r.startOffset), b = textOffset(tx, r.endContainer, r.endOffset);
+  const i = +tx.parentElement.dataset.i;
+  SEL = {i, a, b, text: tx.textContent.slice(a, b)};
+  $('#selbar').hidden = !SEL.text.trim();
+});
+$('#selbar').addEventListener('click', e => {
+  const c = e.target.dataset.c; if (!c || !SEL) return;
+  let {i, a, b, text} = SEL;
+  while (text.startsWith(' ')) { text = text.slice(1); a++; } while (text.endsWith(' ')) { text = text.slice(0, -1); b--; }
+  const id = 'h' + now().toString(36) + Math.random().toString(36).slice(2, 6);
+  S.hl[id] = {id, book: BOOK.code, title: BOOK.title, page: BOOK.pages[i][0], a, b, text, c, t: now(), u: now()};
+  save(); getSelection().removeAllRanges(); $('#selbar').hidden = true; repaint(i);
+});
+function hlMenu(id) {
+  const h = S.hl[id]; if (!h) return;
+  sheet(`<h3>Destaque · pág. ${esc(h.page)}</h3><p class="hl" style="cursor:default">${esc(h.text)}</p>
+    <div class="row">${['y', 'g', 'b', 'p'].map(c => `<button class="sw ${c}" data-hc="${c}" aria-label="Cor"></button>`).join('')}</div>
+    <div class="row"><button class="btn" data-hdel="${esc(id)}">Remover destaque</button><button class="btn" data-close>Fechar</button></div>`);
+  $('#sheetin').onclick = e => {
+    const t = e.target;
+    if (t.dataset.hc) { h.c = t.dataset.hc; h.u = now(); save(); closeSheet(); refreshHL(h); }
+    else if (t.dataset.hdel) { h.del = 1; h.u = now(); save(); closeSheet(); refreshHL(h); }
+    else if ('close' in t.dataset) closeSheet();
+  };
+}
+function refreshHL(h) {
+  if (BOOK && BOOK.code === h.book) { const i = BOOK.pages.findIndex(p => p[0] === h.page); if (i >= 0) repaint(i); }
+  else if (TAB === 'hl' && !BOOK) showHighlights();
+}
+function showHighlights() {
+  const all = Object.values(S.hl).filter(h => !h.del).sort((a, b) => b.t - a.t);
+  if (!all.length) { main.innerHTML = '<p class="empty">Nenhum destaque ainda. Dentro de um livro, segure o dedo sobre o texto, selecione e escolha uma cor.</p>'; return; }
+  const by = {}; all.forEach(h => (by[h.title || h.book] = by[h.title || h.book] || []).push(h));
+  main.innerHTML = Object.entries(by).map(([t, hs]) => `<div class="sec"><h2>${esc(t)} · ${hs.length}</h2>` +
+    hs.map(h => `<button class="hl" data-go="${esc(h.book)}" data-pg="${h.page}"><small>Página ${esc(h.page)}</small><mark class="${esc(h.c)}">${esc(h.text)}</mark></button>`).join('') + '</div>').join('');
+}
+
+// ---------- folha de ajustes ----------
+function sheet(html) { $('#sheetin').innerHTML = html; $('#sheet').hidden = false; $('#sheetin').onclick = null; $('#sheetin').onchange = null; }
+function closeSheet() { $('#sheet').hidden = true; }
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+function toast(m, ms = 2600) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); }
+
+function settings() {
+  loadVoices();
+  const p = S.prefs, cur = pickVoice();
+  const vopts = voices.map(v => `<option value="${esc(v.voiceURI)}" ${cur && v.voiceURI === cur.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+  const bk = BOOK ? `<h3 style="margin-top:26px">Este livro</h3>
+    <label for="s-logos">Código do livro no Logos/biblia.com</label>
+    <input type="text" id="s-logos" value="${esc((S.logos[BOOK.code] && S.logos[BOOK.code].v) || BOOK.logos || 'iv-' + BOOK.code.toLowerCase())}" autocapitalize="off" autocomplete="off">
+    <p class="note">Se o link da página abrir o livro errado, abra o livro no biblia.com e copie o trecho do endereço depois de /books/ (ex.: iv-da).</p>
+    <label for="s-cat">Aba</label><select id="s-cat"><option value="egw">Ellen White</option><option value="teo">Teologia e outros</option></select>
+    ${S.ub[BOOK.code] ? '<div class="row"><button class="btn" id="s-delbk">Apagar este livro</button></div>' : ''}` : '';
+  sheet(`<h3>Ajustes</h3>
+    <label for="s-voice">Voz em inglês</label>
+    <select id="s-voice">${vopts || '<option>Nenhuma voz encontrada</option>'}</select>
+    <div class="row"><button class="btn" id="s-test">Ouvir amostra</button></div>
+    <p class="note">As vozes mais bonitas são as “Premium” do iPhone (recomendo <b>Ava (Premium)</b> ou <b>Zoe (Premium)</b>). Baixe em Ajustes › Acessibilidade › Conteúdo Falado › Vozes › Inglês, depois feche e abra este app. Depois de baixadas, funcionam sem internet.</p>
+    <label for="s-rate">Velocidade: <span id="s-rv">${p.rate}</span>×</label>
+    <input type="range" id="s-rate" min="0.6" max="1.6" step="0.05" value="${p.rate}" style="width:100%">
+    <label class="chk"><input type="checkbox" id="s-num" ${p.readNum ? 'checked' : ''}> Ler o número da página</label>
+    <label class="chk"><input type="checkbox" id="s-word" ${p.readWord ? 'checked' : ''}> Ler também a palavra-código (PAO)</label>
+    <label class="chk"><input type="checkbox" id="s-sword" ${p.showWord ? 'checked' : ''}> Mostrar a palavra-código na tela</label>
+    <label class="chk"><input type="checkbox" id="s-wake" ${p.wake ? 'checked' : ''}> Manter a tela acesa enquanto toca</label>
+    <label for="s-link">Ao tocar no número da página, abrir</label>
+    <select id="s-link"><option value="biblia" ${p.link === 'biblia' ? 'selected' : ''}>biblia.com (Logos na web)</option><option value="logos" ${p.link === 'logos' ? 'selected' : ''}>App Logos (ref.ly)</option></select>
+    <label for="s-sleep">Desligar sozinho depois de</label>
+    <select id="s-sleep"><option value="0">Nunca</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 hora</option></select>
+    ${bk}
+    <h3 style="margin-top:26px">Sincronizar destaques (iPhone, iPad, Mac)</h3>
+    <p class="note">Use a mesma chave do GitHub em cada aparelho. Os destaques, livros adicionados e a última página ouvida ficam num Gist privado seu.</p>
+    <label for="s-tok">Chave do GitHub (token com permissão “gist”)</label>
+    <input type="password" id="s-tok" value="${esc(S.gh.token)}" autocomplete="off" autocapitalize="off">
+    <div class="row"><button class="btn pri" id="s-sync">Sincronizar agora</button><span class="note" id="s-ss">${S.gh.last ? 'Última: ' + new Date(S.gh.last).toLocaleString('pt-BR') : 'Ainda não sincronizado'}</span></div>
+    <h3 style="margin-top:26px">Uso sem internet</h3>
+    <p class="note" id="s-off">Verificando…</p>
+    <div class="row"><button class="btn" id="s-dl">Baixar todos os livros agora</button><button class="btn" id="s-copy">Copiar destaques (texto)</button></div>
+    <div class="row"><button class="btn" data-close>Fechar</button></div>`);
+  if (BOOK) $('#s-cat').value = (S.cats[BOOK.code] && S.cats[BOOK.code].v) || (S.ub[BOOK.code] ? S.ub[BOOK.code].cat : BOOK.cat || 'egw');
+  $('#s-sleep').value = sleepT ? sleepT.min : '0';
+  offlineStatus();
+  $('#sheetin').onchange = e => {
+    const t = e.target, id = t.id;
+    if (id === 's-voice') S.prefs.voice = t.value;
+    else if (id === 's-num') S.prefs.readNum = t.checked;
+    else if (id === 's-word') S.prefs.readWord = t.checked;
+    else if (id === 's-sword') { S.prefs.showWord = t.checked; if (BOOK) { renderBook(); setCur(CUR, false); } }
+    else if (id === 's-wake') S.prefs.wake = t.checked;
+    else if (id === 's-link') { S.prefs.link = t.value; if (BOOK) renderBook(), setCur(CUR, false); }
+    else if (id === 's-rate') { S.prefs.rate = +t.value; updPlayer(); }
+    else if (id === 's-logos') { S.logos[BOOK.code] = {v: t.value.trim(), t: now()}; save(); renderBook(); setCur(CUR, false); return; }
+    else if (id === 's-cat') { setCat(BOOK.code, t.value); return; }
+    else if (id === 's-tok') { S.gh.token = t.value.trim(); save(false); return; }
+    else if (id === 's-sleep') { setSleep(+t.value); return; }
+    save(false);
+  };
+  $('#s-rate').oninput = e => { $('#s-rv').textContent = e.target.value; };
+  $('#sheetin').onclick = async e => {
+    const t = e.target;
+    if ('close' in t.dataset) closeSheet();
+    else if (t.id === 's-test') { if (!SS) return; SS.cancel(); const u = new SpeechSynthesisUtterance('Page nineteen. He was the Word of God, God’s thought made audible.'); const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } u.rate = S.prefs.rate; SS.speak(u); }
+    else if (t.id === 's-sync') { S.gh.token = $('#s-tok').value.trim(); save(false); $('#s-ss').textContent = 'Sincronizando…'; $('#s-ss').textContent = await syncNow(true); }
+    else if (t.id === 's-dl') downloadAll(true);
+    else if (t.id === 's-copy') copyHL();
+    else if (t.id === 's-delbk') { if (t.dataset.ok) { const c = BOOK.code; S.ub[c] = {del: 1, t: now()}; save(); await ubDel(c); closeSheet(); showLibrary(); } else { t.dataset.ok = 1; t.textContent = 'Toque de novo para apagar'; } }
+  };
+}
+function setCat(code, v) {
+  if (S.ub[code] && !S.ub[code].del) { S.ub[code].cat = v; S.ub[code].t = now(); }
+  S.cats[code] = {v, t: now()}; save();
+}
+function setSleep(min) {
+  if (sleepT) clearTimeout(sleepT.id); sleepT = null;
+  if (min) sleepT = {min, id: setTimeout(() => { stop(); sleepT = null; toast('Desligado pelo temporizador.'); }, min * 60000)};
+}
+function copyHL() {
+  const all = Object.values(S.hl).filter(h => !h.del).sort((a, b) => (a.title || '').localeCompare(b.title || '') || a.page - b.page);
+  const txt = all.map(h => `${h.title || h.book}, p. ${h.page}: ${h.text}`).join('\n\n');
+  navigator.clipboard.writeText(txt).then(() => toast('Destaques copiados.'), () => toast('Não consegui copiar.'));
+}
+
+// ---------- adicionar livro ----------
+function addBook() {
+  sheet(`<h3>Adicionar livro</h3>
+    <p class="note">Escolha um arquivo .md ou .txt, ou cole o texto. Formato igual ao dos resumos: uma linha por página começando com o número (ex.: <b>19- texto…</b> ou <b>[19] texto…</b>). Linhas com <b>## </b> viram capítulos. Sem números, cada parágrafo vira uma página.</p>
+    <div class="row"><button class="btn" id="a-file">Escolher arquivo…</button><span class="note" id="a-fn"></span></div>
+    <label for="a-txt">Ou cole o texto</label><textarea id="a-txt"></textarea>
+    <label for="a-title">Título</label><input type="text" id="a-title">
+    <label for="a-pt">Subtítulo (opcional)</label><input type="text" id="a-pt">
+    <label for="a-logos">Código no Logos/biblia.com (opcional, ex.: iv-da)</label><input type="text" id="a-logos" autocapitalize="off">
+    <label for="a-cat">Aba</label><select id="a-cat"><option value="egw">Ellen White</option><option value="teo">Teologia e outros</option></select>
+    <div class="row"><button class="btn pri" id="a-ok">Adicionar</button><button class="btn" data-close>Cancelar</button></div>`);
+  $('#a-cat').value = TAB === 'teo' ? 'teo' : 'egw';
+  $('#sheetin').onclick = async e => {
+    const t = e.target;
+    if ('close' in t.dataset) closeSheet();
+    else if (t.id === 'a-file') $('#file').click();
+    else if (t.id === 'a-ok') {
+      const b = parseBook($('#a-txt').value, $('#a-title').value.trim(), $('#a-pt').value.trim());
+      if (!b.pages.length) return toast('Não encontrei texto.');
+      b.cat = $('#a-cat').value; b.logos = $('#a-logos').value.trim() || '';
+      b.code = 'U' + now().toString(36).toUpperCase();
+      await ubPut(b);
+      S.ub[b.code] = {title: b.title, pt: b.pt, cat: b.cat, n: b.pages.length, first: b.pages[0][0], last: b.pages.at(-1)[0], t: now()};
+      if (b.logos) S.logos[b.code] = {v: b.logos, t: now()};
+      save(); closeSheet(); TAB = b.cat; setTab(b.cat); toast('Livro adicionado: ' + b.title);
+    }
+  };
+}
+$('#file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const txt = await f.text(); $('#a-txt').value = txt; $('#a-fn').textContent = f.name;
+  const h = txt.match(/^#\s+(.+)$/m);
+  if (h && !$('#a-title').value) {
+    let head = h[1].split(' — ')[0]; const m = head.match(/^(.*?) \((.*)\)$/);
+    $('#a-title').value = m ? m[1] : head; if (m) $('#a-pt').value = m[2];
+  } else if (!$('#a-title').value) $('#a-title').value = f.name.replace(/\.\w+$/, '');
+  e.target.value = '';
+});
+function parseBook(txt, title, pt) {
+  const lines = txt.replace(/\r/g, '').split('\n'), chapters = [], pages = [];
+  let numbered = lines.some(l => /^\s*(\[\d+\]|\d+[-.)])\s+\S/.test(l));
+  if (numbered) {
+    for (const l of lines) {
+      if (/^##\s+/.test(l)) { chapters.push([l.replace(/^##\s+/, '').trim(), pages.length]); continue; }
+      const m = l.match(/^\s*(?:\[(\d+)\]|(\d+)[-.)])\s+(.*)$/); if (!m) { if (pages.length && l.trim() && !/^#/.test(l)) pages.at(-1)[2] += ' ' + l.trim(); continue; }
+      let rest = m[3], w = '';
+      const mw = rest.match(/^((?:[^\s.]+ ){0,2}[^\s.]+)\.\s+(.*)$/);
+      if (mw && /^\p{Lu}/u.test(mw[1]) && mw[1].length < 25 && /^[\p{L} ]+$/u.test(mw[1]) && mw[1].split(' ').length <= 2 && !/^(I|A|The|He|She|It|We|They|God|Christ)$/.test(mw[1])) { w = mw[1]; rest = mw[2]; }
+      pages.push([+(m[1] || m[2]), w, rest.trim()]);
+    }
+  } else {
+    txt.split(/\n\s*\n/).map(p => p.replace(/\s+/g, ' ').trim()).filter(p => p && !/^#/.test(p)).forEach((p, i) => pages.push([i + 1, '', p]));
+  }
+  if (!chapters.length) chapters.push([title || 'Texto', 0]);
+  return {title: title || 'Livro sem título', pt, chapters, pages};
+}
+
+// ---------- offline ----------
+async function offlineStatus() {
+  const el = $('#s-off'); if (!el) return;
+  if (!('caches' in window)) { el.textContent = 'Este navegador não guarda arquivos offline.'; return; }
+  let ok = 0; const c = await caches.open('books');
+  for (const b of INDEX) if (await c.match('books/' + b.code + '.json?v=' + b.v)) ok++;
+  el.textContent = `${ok} de ${INDEX.length} livros guardados no aparelho.` + (ok === INDEX.length ? ' Tudo pronto para ouvir sem internet.' : '');
+}
+let dl = false;
+async function downloadAll(manual) {
+  if (dl || !('caches' in window) || !navigator.onLine) { if (manual && !navigator.onLine) toast('Sem internet agora.'); return; }
+  dl = true; const c = await caches.open('books'); let n = 0;
+  for (const b of INDEX) {
+    const u = 'books/' + b.code + '.json?v=' + b.v;
+    if (!(await c.match(u))) { try { await c.add(u); n++; if (manual) toast(`Baixando… ${b.code}`, 900); } catch (e) {} }
+  }
+  // remove versões antigas
+  for (const r of await c.keys()) { const m = r.url.match(/books\/(\w+)\.json\?v=(\w*)/); if (m && !INDEX.some(b => b.code === m[1] && b.v === m[2])) c.delete(r); }
+  dl = false; if (manual) { toast(n ? `${n} livros baixados.` : 'Todos os livros já estão no aparelho.'); offlineStatus(); }
+}
+
+// ---------- sincronização (GitHub Gist) ----------
+const GH = 'https://api.github.com', GDESC = 'ouvir-resumos-sync';
+let syncTimer = null, syncing = false;
+function syncSoon(ms = 4000) { if (!S.gh.token) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(false), ms); }
+const ghf = (path, opt = {}) => fetch(GH + path, Object.assign({}, opt, {headers: {Authorization: 'Bearer ' + S.gh.token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json'}}));
+function mergeMap(a = {}, b = {}, k = 'u') { const o = Object.assign({}, a); for (const [id, v] of Object.entries(b)) if (!o[id] || (v[k] || v.t || 0) > (o[id][k] || o[id].t || 0)) o[id] = v; return o; }
+async function syncNow(manual) {
+  if (!S.gh.token || syncing || !navigator.onLine) return manual ? (navigator.onLine ? 'Coloque a chave primeiro.' : 'Sem internet agora.') : '';
+  syncing = true;
+  try {
+    let gist = null;
+    if (S.gh.gist) { const r = await ghf('/gists/' + S.gh.gist); if (r.ok) gist = await r.json(); }
+    if (!gist) {
+      const r = await ghf('/gists?per_page=100'); if (r.status === 401) throw new Error('Chave inválida.');
+      const l = r.ok ? await r.json() : [];
+      const f = l.find(g => g.description === GDESC);
+      if (f) gist = await (await ghf('/gists/' + f.id)).json();
+    }
+    let remote = {};
+    const getFile = async f => f ? (f.truncated ? await (await fetch(f.raw_url)).text() : f.content) : null;
+    if (gist) { const c = await getFile(gist.files['data.json']); if (c) remote = JSON.parse(c); }
+    S.hl = mergeMap(S.hl, remote.hl, 'u');
+    S.pos = mergeMap(S.pos, remote.pos, 't');
+    S.cats = mergeMap(S.cats, remote.cats, 't');
+    S.logos = mergeMap(S.logos, remote.logos, 't');
+    const before = Object.assign({}, S.ub);
+    S.ub = mergeMap(S.ub, remote.ub, 't');
+    const files = {};
+    // livros adicionados: baixa os que faltam, envia os novos
+    for (const [code, v] of Object.entries(S.ub)) {
+      const fname = 'book-' + code + '.json', has = gist && gist.files[fname];
+      if (v.del) { if (has) files[fname] = null; await ubDel(code); continue; }
+      const local = await ubGet(code);
+      if (!local && has) { const c = await getFile(gist.files[fname]); if (c) await ubPut(JSON.parse(c)); }
+      else if (local && (!has || (before[code] && remote.ub && remote.ub[code] && before[code].t > remote.ub[code].t))) files[fname] = {content: JSON.stringify(local)};
+      else if (local && !has) files[fname] = {content: JSON.stringify(local)};
+    }
+    const data = {hl: S.hl, pos: S.pos, cats: S.cats, logos: S.logos, ub: S.ub, v: 1};
+    files['data.json'] = {content: JSON.stringify(data)};
+    let r;
+    if (gist) r = await ghf('/gists/' + gist.id, {method: 'PATCH', body: JSON.stringify({files})});
+    else { for (const k in files) if (files[k] === null) delete files[k];
+      r = await ghf('/gists', {method: 'POST', body: JSON.stringify({description: GDESC, public: false, files})}); }
+    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 || r.status === 404 ? 'A chave precisa da permissão “gist”.' : 'Erro ' + r.status);
+    const g = await r.json(); S.gh.gist = g.id; S.gh.last = now(); save(false);
+    if (!BOOK) showLibrary(); else BOOK.pages.forEach((p, i) => repaint(i));
+    return 'Sincronizado agora.';
+  } catch (e) { if (manual) return 'Falhou: ' + e.message; return ''; }
+  finally { syncing = false; }
+}
+addEventListener('online', () => { syncSoon(1000); downloadAll(false); });
+
+// ---------- eventos ----------
+$('#tabs').addEventListener('click', e => { const t = e.target.dataset.tab; if (t) setTab(t); });
+$('#back').addEventListener('click', () => { if (PLAY) stop(); history.pushState(null, '', location.pathname); showLibrary(); });
+$('#gear').addEventListener('click', settings);
+$('#chap').addEventListener('change', e => { const i = +e.target.value; setCur(i, false); const c = document.getElementById('c' + i); (c || document.getElementById('p' + i)).scrollIntoView(); if (PLAY) play(-1); });
+$('#goto').addEventListener('submit', e => { e.preventDefault(); const n = +$('#gopg').value; if (!n || !BOOK) return; const i = BOOK.pages.findIndex(p => p[0] >= n); if (i < 0) return toast('Página não encontrada.'); setCur(i, true, true); if (BOOK.pages[i][0] !== n) toast('A página ' + n + ' não tem resumo; fui para a ' + BOOK.pages[i][0] + '.'); $('#gopg').blur(); if (PLAY) play(-1); });
+$('#play').addEventListener('click', () => PLAY ? stop() : play(SI >= 0 ? SI : -1));
+$('#prev').addEventListener('click', () => jump(-1));
+$('#next').addEventListener('click', () => jump(1));
+$('#rep').addEventListener('click', () => {
+  REP = !REP; const el = document.getElementById('p' + CUR);
+  if (el) { if (REP) loopMark(el); else { const l = el.querySelector('.loop'); if (l) l.remove(); } }
+  toast(REP ? 'Repetindo a página ' + BOOK.pages[CUR][0] + ' sem parar.' : 'Repetição desligada.'); updPlayer();
+});
+const RATES = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5];
+$('#rate').addEventListener('click', () => { const i = RATES.findIndex(r => r >= S.prefs.rate - 0.001); S.prefs.rate = RATES[(i + 1) % RATES.length]; save(false); updPlayer(); toast('Velocidade ' + S.prefs.rate + '× (vale a partir da próxima frase)'); });
+main.addEventListener('click', e => {
+  const t = e.target;
+  const bk = t.closest('.bk'); if (bk) return openBook(bk.dataset.code);
+  if (t.id === 'addbk') return addBook();
+  const go = t.closest('[data-go]'); if (go) { return openBook(go.dataset.go, +go.dataset.pg, {flash: true}); }
+  const a = t.closest('.pn a'); if (a) { if (!navigator.onLine) { e.preventDefault(); toast('Sem internet: o link do Logos abre quando estiver online.'); } return; }
+  const m = t.closest('mark'); if (m && getSelection().isCollapsed) return hlMenu(m.dataset.id);
+  const s = t.closest('.tx s'), pg = t.closest('.pg');
+  if (pg && getSelection().isCollapsed) { const i = +pg.dataset.i; const k = s ? +s.dataset.s : -1;
+    if (PLAY) { setCur(i, false); play(k); } else { setCur(i, false); SI = k; markSent(i, k); } }
+});
+['touchmove', 'wheel'].forEach(ev => addEventListener(ev, () => { userScroll = now(); }, {passive: true}));
+addEventListener('popstate', () => { const c = location.hash.slice(1); if (c) openBook(c); else showLibrary(); });
+
+// ---------- início ----------
+(async () => {
+  await loadIndex();
+  const c = location.hash.slice(1);
+  if (c && (INDEX.some(b => b.code === c) || S.ub[c])) openBook(c); else showLibrary();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  setTimeout(() => downloadAll(false), 3000);
+  syncSoon(1500);
+})();
+}
