@@ -42,8 +42,8 @@ const allBooks = () => {
   return INDEX.concat(user).map(b => Object.assign({}, b, {cat: (S.cats[b.code] && S.cats[b.code].v) || b.cat}));
 };
 async function loadIndex() {
-  try { INDEX = await (await fetch('books/index.json', {cache: 'no-cache'})).json(); }
-  catch (e) { INDEX = []; }
+  try { const r = await fetch('books/index.json', {cache: 'no-cache'}); if (!r.ok) throw 0; INDEX = await r.json(); }
+  catch (e) { try { const r = await caches.match('books/index.json', {ignoreSearch: true}); INDEX = r ? await r.json() : []; } catch (e2) { INDEX = []; } }
 }
 async function loadBook(code) {
   if (S.ub[code]) return await ubGet(code);
@@ -772,7 +772,7 @@ async function downloadAll(manual) {
     if (!(await c.match(u))) { try { await c.add(u); n++; if (manual) toast(`Baixando… ${b.code}`, 900); } catch (e) {} }
   }
   // remove versões antigas
-  for (const r of await c.keys()) { const m = r.url.match(/books\/(\w+)\.json\?v=(\w*)/); if (m && !INDEX.some(b => b.code === m[1] && b.v === m[2])) c.delete(r); }
+  if (INDEX.length) for (const r of await c.keys()) { const m = r.url.match(/books\/(\w+)\.json\?v=(\w*)/); if (m && !INDEX.some(b => b.code === m[1] && b.v === m[2])) c.delete(r); }
   dl = false; if (manual) { toast(n ? `${n} livros baixados.` : 'Todos os livros já estão no aparelho.'); offlineStatus(); }
 }
 
