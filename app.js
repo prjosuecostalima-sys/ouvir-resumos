@@ -88,7 +88,7 @@ function showLibrary() {
   };
   main.innerHTML = `<div class="lib">
     ${recent.length ? '<h2>Continuar ouvindo</h2>' + recent.map(card).join('') + '<h2>Todos os livros</h2>' : ''}
-    ${list.length ? list.map(card).join('') : '<p class="empty">Nenhum livro nesta aba ainda.</p>'}
+    ${list.length ? list.map(card).join('') : (!INDEX.length ? '<p class="empty">Não consegui carregar a lista de livros.</p><div class="add" style="justify-content:center"><button class="btn pri" id="reidx">Tentar de novo</button></div>' : '<p class="empty">Nenhum livro nesta aba ainda.</p>')}
     <div class="add"><button class="btn pri" id="addbk">+ Adicionar livro</button></div></div>`;
   window.scrollTo(0, 0);
 }
@@ -855,6 +855,7 @@ main.addEventListener('click', e => {
   const t = e.target;
   const bk = t.closest('.bk'); if (bk) return openBook(bk.dataset.code);
   if (t.id === 'addbk') return addBook();
+  if (t.id === 'reidx') { loadIndex().then(() => showLibrary()); return; }
   const go = t.closest('[data-go]'); if (go) { return openBook(go.dataset.go, +go.dataset.pg, {flash: true}); }
   const a = t.closest('.pn a'); if (a) { if (!navigator.onLine) { e.preventDefault(); toast('Sem internet: o link do Logos abre quando estiver online.'); } return; }
   const af = t.closest('[data-addf]'); if (af) return addPhrase(+af.dataset.addf);
@@ -871,6 +872,7 @@ addEventListener('popstate', () => { const c = location.hash.slice(1); if (c) op
 // ---------- início ----------
 (async () => {
   await loadIndex();
+  for (let k = 0; !INDEX.length && k < 3; k++) { await new Promise(r => setTimeout(r, 1500)); await loadIndex(); }
   const c = location.hash.slice(1);
   if (c && (INDEX.some(b => b.code === c) || S.ub[c])) openBook(c); else showLibrary();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
