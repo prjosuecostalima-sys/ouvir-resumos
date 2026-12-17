@@ -6,6 +6,9 @@ src, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
 skip = {'PROGRESSO.md', 'DA_amostra.md'}
 idx = []
+# códigos conferidos no biblia.com (biblioteca do Josué, 17/12/2026); '' = livro não está no Logos dele
+LOGOS = {'SKE': 'iv-exv', 'SUP': 'iv-exv54', 'LS1888': 'iv-ls88', 'MCV': 'iv-mc', 'STE': 'iv-spted', 'PUB': 'iv-pm',
+         'PM': '', 'RCH': '', 'CSA': '', 'HDL': '', 'HV': '', 'MTC': '', 'NE': '', 'PR': '', 'TR': ''}
 TITLE = re.compile(r'^#\s+(.*?)(?:\s+\((.*)\))?(?:\s+—\s+(.*))?$')
 for fn in sorted(os.listdir(src)):
     if not fn.endswith('.md') or fn in skip:
@@ -34,7 +37,7 @@ for fn in sorted(os.listdir(src)):
             w, rest = mw.group(1), mw.group(2)
         pages.append([n, w, rest.strip()])
     book = {'code': code, 'title': en, 'pt': pt, 'loc': loc, 'cat': 'egw',
-            'logos': 'iv-' + code.lower(), 'chapters': chapters, 'pages': pages}
+            'logos': LOGOS.get(code, 'iv-' + code.lower()), 'chapters': chapters, 'pages': pages}
     data = json.dumps(book, ensure_ascii=False, separators=(',', ':'))
     open(os.path.join(out, code + '.json'), 'w', encoding='utf-8').write(data)
     idx.append({'code': code, 'title': en, 'pt': pt, 'cat': 'egw', 'n': len(pages),
