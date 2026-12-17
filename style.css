@@ -75,3 +75,5 @@ footer#player{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--
 .empty{color:var(--mut);text-align:center;padding:40px 10px}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 .bk small b.vz{font-weight:600;color:var(--acc)}
+.hh{display:flex;align-items:center;justify-content:space-between;gap:8px}.hh .pill{min-height:36px;font-size:14px;color:var(--acc)}
+.tx .hb{display:block;font:13px system-ui;color:var(--mut);margin-bottom:2px}
