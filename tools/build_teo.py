@@ -16,7 +16,10 @@ for code, c in conf.items():
         m = RX.match(ln)
         if not m: continue
         n = m.group(1) or m.group(2)
-        pages.append([int(n) if n.isdigit() else n.lower(), '', m.group(3).strip()])
+        txt, w = m.group(3).strip(), ''
+        mw = re.match(r'^\[([^\]]{1,30})\]\s+(.*)$', txt)
+        if mw: w, txt = mw.group(1), mw.group(2)
+        pages.append([int(n) if n.isdigit() else n.lower(), w, txt])
     if not chapters or chapters[0][1] != 0: chapters.insert(0, [c['title'], 0])
     book = {'code': code, 'title': c['title'], 'pt': c['pt'], 'loc': '', 'cat': 'teo', 'logos': c.get('logos', ''), 'chapters': chapters, 'pages': pages}
     data = json.dumps(book, ensure_ascii=False, separators=(',', ':'))
