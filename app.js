@@ -127,7 +127,7 @@ function pageHTML(p, i) {
   const rp = replMap(BOOK.code, n);
   const sent = BOOK.sent[i].map((s, k) => rp[k] ? `<s data-s="${k}" class="rp">${esc(s)}</s><mark class="${esc(rp[k].c)} ad" data-id="${esc(rp[k].id)}">${esc(rp[k].text)}</mark>` : `<s data-s="${k}">${esc(s)}</s>`).join(' ');
   return `<div class="pg" id="p${i}" data-i="${i}">
-    <div class="pn"><a href="${esc(logosUrl(BOOK.code, n))}" target="_blank" rel="noopener" data-n="${n}">${n}</a>
+    <div class="pn"><a href="${esc(logosUrl(BOOK.code, n) || '#')}" target="_blank" rel="noopener" data-n="${n}"${logosUrl(BOOK.code, n) ? '' : ' data-nolink="1"'}>${n}</a>
     ${S.prefs.showWord && w ? `<i>${esc(w)}</i>` : ''}<button class="addf" data-addf="${i}" aria-label="Adicionar frase">+ frase</button></div>
     <div class="tx">${sent}${pageAdds(BOOK.code, n).map(h => ` <mark class="${esc(h.c)} ad" data-id="${esc(h.id)}">${esc(h.text)}</mark>`).join('')}</div></div>`;
 }
@@ -191,7 +191,7 @@ async function playAdds(adds, withPage, n, g) {
     const url = ADDIDX.has(h.id) ? await addBlob(h.id + (withPage ? 'p' : '')) : null;
     if (g !== GEN || !PLAY) { if (url) URL.revokeObjectURL(url); return false; }
     if (url) { await auOnce(url); URL.revokeObjectURL(url); }
-    else await ttsOnce((withPage ? 'Page ' + n + '. ' : '') + h.text);
+    else await ttsOnce((withPage ? 'Page ' + String(n).toUpperCase() + '. ' : '') + h.text);
   }
   return g === GEN && PLAY;
 }
@@ -200,11 +200,11 @@ function renderBook() {
   main.innerHTML = BOOK.pages.map((p, i) => (ch.has(i) ? `<h3 class="ch" id="c${i}">${esc(ch.get(i))}</h3>` : '') + pageHTML(p, i)).join('');
   BOOK.pages.forEach((p, i) => paintHL(i));
 }
-function logosUrl(code, n) {
-  const res = (S.logos[code] && S.logos[code].v) || (BOOK && BOOK.code === code && BOOK.logos) || ('iv-' + code.toLowerCase());
-  return S.prefs.link === 'logos'
-    ? `https://ref.ly/logosres/${encodeURIComponent(res)}?ref=Page.p+${n}`
-    : `https://biblia.com/books/${encodeURIComponent(res)}/Page.p_${n}`;
+function logosUrl(code, n) { return BOOK && BOOK.code === code ? logosFor(BOOK, n) : logosFor({code}, n); }
+function logosRes(b) {
+  if (S.logos[b.code] && S.logos[b.code].v) return S.logos[b.code].v;
+  if (b.logos === '') return '';
+  return b.logos || ('iv-' + b.code.toLowerCase());
 }
 
 // ---------- página atual ----------
@@ -235,7 +235,7 @@ const pickVoice = () => voices.find(v => v.voiceURI === S.prefs.voice) || voices
 
 function chunkText(i, s) {
   const [n, w] = BOOK.pages[i];
-  if (s === -1) return (S.prefs.readNum ? 'Page ' + n + '. ' : '') + (S.prefs.readWord && w ? w + '. ' : '');
+  if (s === -1) return (S.prefs.readNum ? 'Page ' + String(n).toUpperCase() + '. ' : '') + (S.prefs.readWord && w ? w + '. ' : '');
   { const r = replMap(BOOK.code, n)[s]; if (r) return r.text; }
   if (s >= BOOK.sent[i].length) { const ad = pageAdds(BOOK.code, n)[s - BOOK.sent[i].length]; return ad ? ad.text : ''; }
   return BOOK.sent[i][s];
@@ -506,7 +506,7 @@ async function startHL(code) {
   if (!hs.length) return toast('Nenhum destaque' + (code ? ' neste livro.' : '.'));
   stop(); toast('Preparando seus destaques…', 1500);
   const order = new Map(allBooks().map((b, i) => [b.code, i])), list = [];
-  hs.sort((x, y) => (order.get(x.book) ?? 1e9) - (order.get(y.book) ?? 1e9) || x.page - y.page || x.a - y.a);
+  hs.sort((x, y) => (order.get(x.book) ?? 1e9) - (order.get(y.book) ?? 1e9) || (x.t - y.t));
   for (const h of hs) {
     let b; try { b = await bookFull(h.book); } catch (e) { b = null; } if (!b) continue;
     const i = b.pages.findIndex(p => p[0] === h.page); if (i < 0) continue;
@@ -514,18 +514,19 @@ async function startHL(code) {
     const r = hlSentences(b, i, h); if (!r) continue;
     list.push({h, b, i, n: h.page, w: b.pages[i][1], r});
   }
+  list.sort((x, y) => (order.get(x.b.code) ?? 1e9) - (order.get(y.b.code) ?? 1e9) || x.i - y.i || ((x.h.a < 0 ? 1e9 : x.h.a) - (y.h.a < 0 ? 1e9 : y.h.a)));
   if (!list.length) return toast('Não achei o texto dos destaques.');
   BOOK = null; HLM = {list, k: 0, code}; REP = false;
   $('#back').hidden = false; $('#tabs').hidden = true; $('#bookbar').hidden = true;
   $('#ttl').textContent = code ? 'Destaques · ' + list[0].b.title : 'Meus destaques';
   main.innerHTML = list.map((it, k) => `<div class="pg" id="h${k}" data-hk="${k}">
-    <div class="pn"><a href="${esc(logosFor(it.b, it.n))}" target="_blank" rel="noopener">${it.n}</a>${S.prefs.showWord && it.w ? `<i>${esc(it.w)}</i>` : ''}</div>
+    <div class="pn"><a href="${esc(logosFor(it.b, it.n) || '#')}" target="_blank" rel="noopener"${logosFor(it.b, it.n) ? '' : ' data-nolink="1"'}>${it.n}</a>${S.prefs.showWord && it.w ? `<i>${esc(it.w)}</i>` : ''}</div>
     <div class="tx">${code ? '' : `<small class="hb">${esc(it.b.title)}</small>`}<mark class="${esc(it.h.c)}">${esc(it.h.text)}</mark></div></div>`).join('');
   window.scrollTo(0, 0);
   $('#player').hidden = false; updPlayer(); hlGo(0);
 }
 function logosFor(b, n) {
-  const res = (S.logos[b.code] && S.logos[b.code].v) || b.logos || ('iv-' + b.code.toLowerCase());
+  const res = logosRes(b); if (!res) return '';
   return S.prefs.link === 'logos' ? `https://ref.ly/logosres/${encodeURIComponent(res)}?ref=Page.p+${n}` : `https://biblia.com/books/${encodeURIComponent(res)}/Page.p_${n}`;
 }
 function hlMarkCur(k) {
@@ -567,7 +568,7 @@ async function hlGo(k) {
 }
 function hlSpeak(it, g) {
   HSEG = null; if (!SS) return toast('Sem voz neste aparelho.');
-  const txt = (S.prefs.readNum ? 'Page ' + it.n + '. ' : '') + it.b.sent[it.i].slice(it.r[0], it.r[1] + 1).join(' ');
+  const txt = (S.prefs.readNum ? 'Page ' + String(it.n).toUpperCase() + '. ' : '') + it.b.sent[it.i].slice(it.r[0], it.r[1] + 1).join(' ');
   const u = new SpeechSynthesisUtterance(txt), v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
   u.rate = S.prefs.rate; u.onend = () => { if (g === GEN && PLAY) setTimeout(() => g === GEN && hlDone(), 500); };
   keepAwake(true); SS.speak(u);
@@ -601,7 +602,7 @@ function settings() {
   const vopts = voices.map(v => `<option value="${esc(v.voiceURI)}" ${cur && v.voiceURI === cur.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('');
   const bk = BOOK ? `<h3 style="margin-top:26px">Este livro</h3>
     <label for="s-logos">Código do livro no Logos/biblia.com</label>
-    <input type="text" id="s-logos" value="${esc((S.logos[BOOK.code] && S.logos[BOOK.code].v) || BOOK.logos || 'iv-' + BOOK.code.toLowerCase())}" autocapitalize="off" autocomplete="off">
+    <input type="text" id="s-logos" value="${esc(logosRes(BOOK))}" placeholder="ex.: iv-da" autocapitalize="off" autocomplete="off">
     <p class="note">Se o link da página abrir o livro errado, abra o livro no biblia.com e copie o trecho do endereço depois de /books/ (ex.: iv-da).</p>
     <label for="s-cat">Aba</label><select id="s-cat"><option value="egw">Ellen White</option><option value="teo">Teologia e outros</option></select>
     <div class="row"><button class="btn pri" data-hlplay="${esc(BOOK.code)}" id="s-hlp">▶ Ouvir só meus destaques deste livro</button></div>
@@ -857,7 +858,7 @@ main.addEventListener('click', e => {
   if (t.id === 'addbk') return addBook();
   if (t.id === 'reidx') { loadIndex().then(() => showLibrary()); return; }
   const go = t.closest('[data-go]'); if (go) { return openBook(go.dataset.go, +go.dataset.pg, {flash: true}); }
-  const a = t.closest('.pn a'); if (a) { if (!navigator.onLine) { e.preventDefault(); toast('Sem internet: o link do Logos abre quando estiver online.'); } return; }
+  const a = t.closest('.pn a'); if (a) { if (a.dataset.nolink) { e.preventDefault(); toast('Este livro ainda não tem o link do Logos. Toque em ⚙︎ e cole o código do livro no biblia.com.', 4000); return; } if (!navigator.onLine) { e.preventDefault(); toast('Sem internet: o link do Logos abre quando estiver online.'); } return; }
   const af = t.closest('[data-addf]'); if (af) return addPhrase(+af.dataset.addf);
   const hp = t.closest('[data-hlplay]'); if (hp) return startHL(hp.dataset.hlplay || null);
   const hk = t.closest('[data-hk]'); if (hk) { if (getSelection().isCollapsed) hlGo(+hk.dataset.hk); return; }
