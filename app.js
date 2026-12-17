@@ -124,11 +124,76 @@ async function openBook(code, pageN, opts = {}) {
 
 function pageHTML(p, i) {
   const [n, w, t] = p;
-  const sent = BOOK.sent[i].map((s, k) => `<s data-s="${k}">${esc(s)}</s>`).join(' ');
+  const rp = replMap(BOOK.code, n);
+  const sent = BOOK.sent[i].map((s, k) => rp[k] ? `<s data-s="${k}" class="rp">${esc(s)}</s><mark class="${esc(rp[k].c)} ad" data-id="${esc(rp[k].id)}">${esc(rp[k].text)}</mark>` : `<s data-s="${k}">${esc(s)}</s>`).join(' ');
   return `<div class="pg" id="p${i}" data-i="${i}">
     <div class="pn"><a href="${esc(logosUrl(BOOK.code, n))}" target="_blank" rel="noopener" data-n="${n}">${n}</a>
-    ${S.prefs.showWord && w ? `<i>${esc(w)}</i>` : ''}</div>
-    <div class="tx">${sent}</div></div>`;
+    ${S.prefs.showWord && w ? `<i>${esc(w)}</i>` : ''}<button class="addf" data-addf="${i}" aria-label="Adicionar frase">+ frase</button></div>
+    <div class="tx">${sent}${pageAdds(BOOK.code, n).map(h => ` <mark class="${esc(h.c)} ad" data-id="${esc(h.id)}">${esc(h.text)}</mark>`).join('')}</div></div>`;
+}
+// frases que o Josué acrescentou (destaques com ad:1)
+const pageAdds = (code, n) => Object.values(S.hl).filter(h => h.ad && !h.del && h.rep == null && h.book === code && h.page === n).sort((a, b) => a.t - b.t);
+function replMap(code, n) { const m = {}; for (const h of Object.values(S.hl)) if (h.ad && !h.del && h.rep != null && h.book === code && h.page === n && (!m[h.rep] || m[h.rep].t < h.t)) m[h.rep] = h; return m; }
+function addPhrase(i) {
+  const n = BOOK.pages[i][0];
+  sheet(`<h3>Acrescentar frase · pág. ${n}</h3>
+    <p class="note">Copie a frase no Logos/biblia.com e cole aqui. Ela pode entrar no fim da página ou no lugar de uma das frases do resumo, e vai também para os seus destaques. Para desfazer, toque na frase e escolha “Remover destaque”.</p>
+    <textarea id="f-txt" style="font-family:ui-serif,Georgia,serif;font-size:17px"></textarea>
+    <label for="f-where">Onde a frase entra</label>
+    <select id="f-where"><option value="">Acrescentar no fim da página</option>${BOOK.sent[i].map((x, k) => `<option value="${k}">Trocar: “${esc(x.length > 60 ? x.slice(0, 60) + '…' : x)}”</option>`).join('')}</select>
+    <div class="row">${['y', 'g', 'b', 'p'].map(c => `<button class="sw ${c}" data-fc="${c}" aria-label="Cor"${c === 'y' ? ' style="outline:3px solid var(--acc)"' : ''}></button>`).join('')}</div>
+    <div class="row"><button class="btn pri" id="f-ok">Acrescentar</button><button class="btn" data-close>Cancelar</button></div>`);
+  let c = 'y';
+  $('#sheetin').onclick = e => {
+    const t = e.target;
+    if (t.dataset.fc) { c = t.dataset.fc; document.querySelectorAll('[data-fc]').forEach(b => b.style.outline = b === t ? '3px solid var(--acc)' : ''); }
+    else if ('close' in t.dataset) closeSheet();
+    else if (t.id === 'f-ok') {
+      const text = $('#f-txt').value.replace(/\s+/g, ' ').replace(/^["“]|["”]$/g, '').trim();
+      if (!text) return toast('Cole a frase primeiro.');
+      const id = 'a' + now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const wv = $('#f-where').value;
+      S.hl[id] = {id, book: BOOK.code, title: BOOK.title, page: n, a: -1, b: -1, text, c, ad: 1, t: now(), u: now()};
+      if (wv !== '') S.hl[id].rep = +wv;
+      save(); closeSheet(); repaint(i); toast(wv !== '' ? 'Frase trocada na página ' + n + '.' : 'Frase acrescentada à página ' + n + '.');
+    }
+  };
+}
+let ADDIDX = new Set();
+async function loadAddIdx() {
+  try { const r = await fetch('audio/ADD/index.json', {cache: 'no-cache'}); if (r.ok) { ADDIDX = new Set(await r.json()); (await caches.open('audio-ADD')).put('audio/ADD/index.json', new Response(JSON.stringify([...ADDIDX]))); return; } } catch (e) {}
+  try { const r = await (await caches.open('audio-ADD')).match('audio/ADD/index.json'); if (r) ADDIDX = new Set(await r.json()); } catch (e) {}
+}
+async function addBlob(name) {
+  const url = `audio/ADD/${name}.mp3`;
+  try { const c = await caches.open('audio-ADD'); let r = await c.match(url);
+    if (!r) { r = await fetch(url); if (!r.ok) return null; c.put(url, r.clone()); }
+    return URL.createObjectURL(await r.blob()); } catch (e) { return null; }
+}
+let ADDP = false;
+function auOnce(url) {
+  return new Promise(res => {
+    ADDP = true; HURL = null; AU.loop = false; AU.src = url; AU.playbackRate = S.prefs.rate; AU.preservesPitch = true; AUI = -1;
+    const end = () => { AU.removeEventListener('ended', end); ADDP = false; res(); };
+    AU.addEventListener('ended', end); AU.play().catch(() => { ADDP = false; res(); });
+  });
+}
+function ttsOnce(text) {
+  return new Promise(res => {
+    if (!SS) return res(); const u = new SpeechSynthesisUtterance(text), v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+    u.rate = S.prefs.rate; u.onend = res; u.onerror = res; SS.speak(u);
+  });
+}
+async function playAdds(adds, withPage, n, g) {
+  for (const h of adds) {
+    if (g !== GEN || !PLAY) return false;
+    const url = ADDIDX.has(h.id) ? await addBlob(h.id + (withPage ? 'p' : '')) : null;
+    if (g !== GEN || !PLAY) { if (url) URL.revokeObjectURL(url); return false; }
+    if (url) { await auOnce(url); URL.revokeObjectURL(url); }
+    else await ttsOnce((withPage ? 'Page ' + n + '. ' : '') + h.text);
+  }
+  return g === GEN && PLAY;
 }
 function renderBook() {
   const ch = new Map(BOOK.chapters.map(c => [c[1], c[0]]));
@@ -171,6 +236,8 @@ const pickVoice = () => voices.find(v => v.voiceURI === S.prefs.voice) || voices
 function chunkText(i, s) {
   const [n, w] = BOOK.pages[i];
   if (s === -1) return (S.prefs.readNum ? 'Page ' + n + '. ' : '') + (S.prefs.readWord && w ? w + '. ' : '');
+  { const r = replMap(BOOK.code, n)[s]; if (r) return r.text; }
+  if (s >= BOOK.sent[i].length) { const ad = pageAdds(BOOK.code, n)[s - BOOK.sent[i].length]; return ad ? ad.text : ''; }
   return BOOK.sent[i][s];
 }
 function markSent(i, s) {
@@ -196,7 +263,7 @@ function speakStep() {
 function advance(g) {
   if (g !== GEN || !PLAY) return;
   SI++;
-  if (SI >= BOOK.sent[CUR].length) {
+  if (SI >= BOOK.sent[CUR].length + pageAdds(BOOK.code, BOOK.pages[CUR][0]).length) {
     if (REP) SI = -1;
     else if (CUR + 1 < BOOK.pages.length) { setCur(CUR + 1, false); SI = -1; }
     else { stop(); toast('Fim do livro.'); return; }
@@ -237,24 +304,41 @@ async function auPlay(i, k) {
     stop(); toast(navigator.onLine ? 'Sem áudio para esta página.' : 'Sem internet e o áudio desta página ainda não foi baixado.'); return;
   }
   if (curURL) URL.revokeObjectURL(curURL); curURL = url; AUI = i;
-  AU.src = url; AU.loop = REP; AU.playbackRate = S.prefs.rate; AU.preservesPitch = true;
+  AU.src = url; AU.loop = false; AU.playbackRate = S.prefs.rate; AU.preservesPitch = true;
   const T = BOOK.audioT[n];
   if (k >= 0 && T && T.t[k + 1] != null) AU.addEventListener('loadedmetadata', () => { AU.currentTime = T.t[k + 1]; }, {once: true});
   try { await AU.play(); } catch (e) { PLAY = false; updPlayer(); toast('Toque em ▶ para tocar.'); return; }
   mediaMeta(n); prefetch(i + 1);
 }
-AU.addEventListener('ended', () => {
+AU.addEventListener('ended', async () => {
+  if (ADDP) return;
   if (HLM) { if (PLAY) hlDone(); return; }
   if (!PLAY || !hasAudio()) return;
-  if (REP) { AU.currentTime = 0; AU.play(); return; }
-  if (CUR + 1 < BOOK.pages.length) { setCur(CUR + 1, false); auPlay(CUR, -1); } else { stop(); toast('Fim do livro.'); }
+  pageEnd();
 });
+async function pageEnd() {
+  const g = GEN, adds = pageAdds(BOOK.code, BOOK.pages[CUR][0]);
+  if (adds.length && !(await playAdds(adds, false, 0, g))) return;
+  if (g !== GEN || !PLAY) return;
+  if (REP) return auPlay(CUR, -1);
+  if (CUR + 1 < BOOK.pages.length) { setCur(CUR + 1, false); auPlay(CUR, -1); } else { stop(); toast('Fim do livro.'); }
+}
+let REPL = false;
+async function doRepl(s, h) {
+  if (REPL) return; REPL = true;
+  const g = ++GEN; AU.pause();
+  const ok = await playAdds([h], false, 0, g); REPL = false;
+  if (!ok) return;
+  if (s + 1 < BOOK.sent[CUR].length) auPlay(CUR, s + 1); else pageEnd();
+}
 AU.addEventListener('timeupdate', () => {
+  if (ADDP) return;
   if (HLM) return hlTick();
   if (!hasAudio() || AUI !== CUR) return;
   const T = BOOK.audioT[BOOK.pages[CUR][0]]; if (!T) return;
   let k = 0; while (k + 1 < T.t.length && T.t[k + 1] <= AU.currentTime + 0.05) k++;
   const s = k - 1;
+  if (PLAY && s >= 0) { const r = replMap(BOOK.code, BOOK.pages[CUR][0])[s]; if (r) { markSent.last = s; return doRepl(s, r); } }
   if (s !== markSent.last) { markSent.last = s; if (T.t.length - 1 === BOOK.sent[CUR].length) markSent(CUR, s); }
 });
 function mediaMeta(n) {
@@ -324,7 +408,7 @@ function textOffset(root, node, off) {
 function paintHL(i) {
   const tx = document.querySelector(`#p${i} .tx`); if (!tx) return;
   const n = BOOK.pages[i][0];
-  const list = Object.values(S.hl).filter(h => !h.del && h.book === BOOK.code && h.page === n);
+  const list = Object.values(S.hl).filter(h => !h.del && !h.ad && h.book === BOOK.code && h.page === n);
   if (!list.length) return;
   const full = tx.textContent;
   for (const h of list) {
@@ -426,6 +510,7 @@ async function startHL(code) {
   for (const h of hs) {
     let b; try { b = await bookFull(h.book); } catch (e) { b = null; } if (!b) continue;
     const i = b.pages.findIndex(p => p[0] === h.page); if (i < 0) continue;
+    if (h.ad) { list.push({h, b, i, n: h.page, w: b.pages[i][1], ad: true}); continue; }
     const r = hlSentences(b, i, h); if (!r) continue;
     list.push({h, b, i, n: h.page, w: b.pages[i][1], r});
   }
@@ -462,13 +547,15 @@ async function hlGo(k) {
   if (!HLM) return;
   if (k < 0 || k >= HLM.list.length) { if (k >= HLM.list.length) { stop(); toast('Fim dos destaques.'); } return; }
   HLM.k = k; hlMarkCur(k); PLAY = true; updPlayer();
-  const g = ++GEN, it = HLM.list[k], segs = hlSegs(it);
+  const g = ++GEN, it = HLM.list[k];
   AU.pause(); if (SS) SS.cancel();
+  if (it.ad) { HSEG = null; HURL = null; if (await playAdds([it.h], S.prefs.readNum, it.n, g)) setTimeout(() => g === GEN && hlDone(), 500); return; }
+  const segs = hlSegs(it);
   if (segs) {
     if (!(HURL && HURL.key === it.b.code + it.n)) {
       const url = await audioBlob(it.b.code, it.n);
       if (g !== GEN) { if (url) URL.revokeObjectURL(url); return; }
-      if (url) { if (HURL) URL.revokeObjectURL(HURL.url); HURL = {key: it.b.code + it.n, url}; AU.src = url; }
+      if (url) { if (HURL) URL.revokeObjectURL(HURL.url); HURL = {key: it.b.code + it.n, url}; AU.src = url; AUI = -1; }
       else return hlSpeak(it, g);
     }
     HSEG = segs; HJ = 0; AU.loop = false; AU.playbackRate = S.prefs.rate; AU.preservesPitch = true;
@@ -543,7 +630,7 @@ function settings() {
     <div class="row"><button class="btn pri" id="s-sync">Sincronizar agora</button><span class="note" id="s-ss">${S.gh.last ? 'Última: ' + new Date(S.gh.last).toLocaleString('pt-BR') : 'Ainda não sincronizado'}</span></div>
     <h3 style="margin-top:26px">Uso sem internet</h3>
     <p class="note" id="s-off">Verificando…</p>
-    <div class="row"><button class="btn" id="s-dl">Baixar todos os livros agora</button><button class="btn" id="s-copy">Copiar destaques (texto)</button></div>
+    <div class="row"><button class="btn" id="s-dl">Baixar todos os livros agora</button><button class="btn" id="s-copy">Copiar destaques (texto)</button><button class="btn" id="s-cpad">Copiar frases que acrescentei</button></div>
     <div class="row"><button class="btn" data-close>Fechar</button></div>`);
   if (BOOK) $('#s-cat').value = (S.cats[BOOK.code] && S.cats[BOOK.code].v) || (S.ub[BOOK.code] ? S.ub[BOOK.code].cat : BOOK.cat || 'egw');
   $('#s-sleep').value = sleepT ? sleepT.min : '0';
@@ -571,6 +658,8 @@ function settings() {
     else if (t.id === 's-sync') { S.gh.token = $('#s-tok').value.trim(); save(false); $('#s-ss').textContent = 'Sincronizando…'; $('#s-ss').textContent = await syncNow(true); }
     else if (t.id === 's-dl') downloadAll(true);
     else if (t.id === 's-copy') copyHL();
+    else if (t.id === 's-cpad') { const l = Object.values(S.hl).filter(h => h.ad && !h.del && !ADDIDX.has(h.id)).map(h => `${h.id}|${h.book}|${h.page}|${h.text}`).join('\n');
+      if (!l) return toast('Todas as frases acrescentadas já têm a voz Bella.'); navigator.clipboard.writeText('FRASES PARA GRAVAR\n' + l).then(() => toast('Copiado. Cole na conversa para eu gravar com a Bella.'), () => toast('Não consegui copiar.')); }
     else if (t.id === 's-hlp') { closeSheet(); startHL(BOOK.code); }
     else if (t.id === 's-audl') downloadAudio();
     else if (t.id === 's-aurm') { await caches.delete('audio-' + BOOK.code); audioStatus(); toast('Áudio apagado do aparelho.'); }
@@ -749,14 +838,14 @@ $('#goto').addEventListener('submit', e => { e.preventDefault(); const n = +$('#
 $('#play').addEventListener('click', () => {
   if (PLAY) return stop();
   if (HLM) return hlResume();
-  if (hasAudio() && AUI === CUR && curURL && AU.currentTime > 0 && !AU.ended) { PLAY = true; GEN++; AU.loop = REP; AU.play().catch(() => {}); updPlayer(); return; }
+  if (hasAudio() && AUI === CUR && curURL && AU.currentTime > 0 && !AU.ended) { PLAY = true; GEN++; AU.play().catch(() => {}); updPlayer(); return; }
   play(SI >= 0 ? SI : -1);
 });
 $('#prev').addEventListener('click', () => jump(-1));
 $('#next').addEventListener('click', () => jump(1));
 $('#rep').addEventListener('click', () => {
   if (HLM) { REP = !REP; toast(REP ? 'Repetindo este destaque sem parar.' : 'Repetição desligada.'); updPlayer(); return; }
-  REP = !REP; AU.loop = REP; const el = document.getElementById('p' + CUR);
+  REP = !REP; const el = document.getElementById('p' + CUR);
   if (el) { if (REP) loopMark(el); else { const l = el.querySelector('.loop'); if (l) l.remove(); } }
   toast(REP ? 'Repetindo a página ' + BOOK.pages[CUR][0] + ' sem parar.' : 'Repetição desligada.'); updPlayer();
 });
@@ -768,6 +857,7 @@ main.addEventListener('click', e => {
   if (t.id === 'addbk') return addBook();
   const go = t.closest('[data-go]'); if (go) { return openBook(go.dataset.go, +go.dataset.pg, {flash: true}); }
   const a = t.closest('.pn a'); if (a) { if (!navigator.onLine) { e.preventDefault(); toast('Sem internet: o link do Logos abre quando estiver online.'); } return; }
+  const af = t.closest('[data-addf]'); if (af) return addPhrase(+af.dataset.addf);
   const hp = t.closest('[data-hlplay]'); if (hp) return startHL(hp.dataset.hlplay || null);
   const hk = t.closest('[data-hk]'); if (hk) { if (getSelection().isCollapsed) hlGo(+hk.dataset.hk); return; }
   const m = t.closest('mark'); if (m && getSelection().isCollapsed) return hlMenu(m.dataset.id);
@@ -785,6 +875,7 @@ addEventListener('popstate', () => { const c = location.hash.slice(1); if (c) op
   if (c && (INDEX.some(b => b.code === c) || S.ub[c])) openBook(c); else showLibrary();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   setTimeout(() => downloadAll(false), 3000);
+  loadAddIdx();
   syncSoon(1500);
 })();
 }
