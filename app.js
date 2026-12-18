@@ -233,6 +233,8 @@ function loadVoices() {
     + (/ava|zoe|samantha|allison|susan|serena|karen|moira|tessa|kate|fiona|joelle|nicky|evelyn|female|aria|jenny|libby|sonia/i.test(v.name) ? 2 : 0)
     + (/en-US/i.test(v.lang) ? 1 : 0) + (v.localService ? 0.5 : 0);
   voices.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+  // pedido do Josué: só a Samantha (a melhorada primeiro); se o aparelho não tiver, mantém as outras
+  const sam = voices.filter(v => /samantha/i.test(v.name)); if (sam.length) { voices = sam; if (!sam.some(v => v.voiceURI === S.prefs.voice)) { S.prefs.voice = sam[0].voiceURI; save(false); } }
   // se a voz escolhida é a básica e existe a melhorada com o mesmo nome, usa a melhorada
   const cur = voices.find(v => v.voiceURI === S.prefs.voice);
   if (cur) { const up = voices.find(v => v.name === cur.name && v.lang === cur.lang && vq(v) > vq(cur)); if (up) { S.prefs.voice = up.voiceURI; save(false); } }
