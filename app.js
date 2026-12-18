@@ -7,7 +7,7 @@ const SS = window.speechSynthesis;
 
 // ---------- estado salvo ----------
 const KEY = 'ouvir.v1';
-const DEF = {prefs:{voice:'',rate:1,readNum:true,readWord:false,showWord:true,wake:true,link:'biblia'},
+const DEF = {prefs:{voice:'',rate:1,readNum:true,readWord:false,showWord:true,wake:true,link:'biblia',engine:'iphone'},
   pos:{}, cats:{}, logos:{}, hl:{}, ub:{}, gh:{token:'',gist:'',last:0}};
 let S;
 try { S = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEY) || '{}')); }
@@ -178,7 +178,55 @@ function auOnce(url) {
     AU.addEventListener('ended', end); AU.play().catch(() => { ADDP = false; res(); });
   });
 }
+// ---------- Bella ao vivo (Kokoro no aparelho) ----------
+const LIVE = {w: null, id: 0, cb: new Map(), cache: new Map(), state: 'off', pct: 0, err: ''};
+const useLive = () => S.prefs.engine === 'bella' && LIVE.state !== 'fail';
+function liveWorker() {
+  if (LIVE.w) return LIVE.w;
+  try { LIVE.w = new Worker('vendor/tts-worker.js', {type: 'module'}); } catch (e) { LIVE.state = 'fail'; LIVE.err = 'Este aparelho não roda a voz.'; return null; }
+  LIVE.state = 'loading';
+  LIVE.w.onmessage = e => {
+    const m = e.data;
+    if (m.type === 'progress') { if (m.total && /\.onnx$/.test(m.file || '')) { LIVE.pct = Math.round(100 * m.loaded / m.total); liveStatus(); } return; }
+    if (m.type === 'ready' || m.type === 'audio') { if (LIVE.state !== 'ready') { LIVE.state = 'ready'; liveStatus(); } }
+    if (m.type === 'error' && LIVE.state !== 'ready') { LIVE.state = 'fail'; LIVE.err = m.msg; liveStatus(); toast('Bella não carregou. Usando a Samantha.'); }
+    const f = LIVE.cb.get(m.id); if (f) { LIVE.cb.delete(m.id); f(m); }
+  };
+  LIVE.w.onerror = () => { LIVE.state = 'fail'; LIVE.err = 'Erro ao iniciar a voz.'; liveStatus(); for (const f of LIVE.cb.values()) f({type: 'error'}); LIVE.cb.clear(); };
+  return LIVE.w;
+}
+function liveCall(msg) { return new Promise(res => { const w = liveWorker(); if (!w) return res({type: 'error'}); const id = ++LIVE.id; LIVE.cb.set(id, res); w.postMessage(Object.assign({id}, msg)); }); }
+function liveGet(text) {
+  let p = LIVE.cache.get(text);
+  if (!p) {
+    p = liveCall({type: 'gen', text}).then(m => m.type === 'audio' ? URL.createObjectURL(m.blob) : null);
+    LIVE.cache.set(text, p);
+    while (LIVE.cache.size > 24) { const k = LIVE.cache.keys().next().value; LIVE.cache.get(k).then(u => u && URL.revokeObjectURL(u)); LIVE.cache.delete(k); }
+  }
+  return p;
+}
+function liveStatus() {
+  const e = document.getElementById('s-lst'); if (!e) return;
+  e.textContent = S.prefs.engine !== 'bella' ? 'A Bella ao vivo está desligada.' :
+    LIVE.state === 'ready' ? 'Bella pronta neste aparelho.' :
+    LIVE.state === 'fail' ? 'Não funcionou neste aparelho (' + LIVE.err + '). Usando a Samantha.' :
+    'Baixando a voz Bella… ' + (LIVE.pct ? LIVE.pct + '%' : '') + ' (só na primeira vez, ~90 MB)';
+}
+// toca um texto com a Bella ao vivo; devolve false se não deu
+async function liveSay(text, g) {
+  const url = await liveGet(text);
+  if (!url) return false;
+  if (g != null && (g !== GEN || !PLAY)) return true;
+  await auOnce(url); return true;
+}
+// libera o áudio no iPhone durante o toque (a Bella demora um pouco para gerar)
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+function unlockAU() { if (!useLive() || hasAudio()) return; try { AU.src = SILENT; AU.play().catch(() => {}); } catch (e) {} }
 function ttsOnce(text) {
+  if (useLive()) return liveSay(text, null).then(ok => ok || ttsNative(text));
+  return ttsNative(text);
+}
+function ttsNative(text) {
   return new Promise(res => {
     if (!SS) return res(); const u = new SpeechSynthesisUtterance(text), v = pickVoice();
     if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
@@ -262,6 +310,16 @@ function speakStep() {
   const g = GEN, txt = chunkText(CUR, SI);
   markSent(CUR, SI);
   if (!txt || !txt.trim()) return advance(g);
+  if (useLive()) {
+    for (let k = 1; k <= 2; k++) { const nx = peekText(CUR, SI + k); if (nx) liveGet(nx); }
+    liveSay(txt, g).then(ok => { if (g !== GEN || !PLAY) return; if (ok) advance(g); else { speakNative(txt, g); } });
+    return;
+  }
+  speakNative(txt, g);
+}
+function peekText(i, s) { const n = BOOK.sent[i].length + pageAdds(BOOK.code, BOOK.pages[i][0]).length; if (s < n) return (chunkText(i, s) || '').trim(); if (REP || i + 1 >= BOOK.pages.length) return ''; return chunkText(i + 1, -1 + (s - n)).trim(); }
+function speakNative(txt, g) {
+  if (!SS) return advance(g);
   const u = new SpeechSynthesisUtterance(txt);
   const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
   u.rate = S.prefs.rate;
@@ -368,8 +426,8 @@ function play(fromSent) {
     PLAY = true; SI = fromSent != null ? fromSent : -1; setCur(CUR, false); updPlayer();
     return auPlay(CUR, SI);
   }
-  if (!SS) return toast('Este navegador não tem voz.');
-  GEN++; SS.cancel(); PLAY = true;
+  if (!SS && !useLive()) return toast('Este navegador não tem voz.');
+  unlockAU(); GEN++; if (SS) SS.cancel(); PLAY = true;
   SI = fromSent != null ? fromSent : -1;
   setCur(CUR, false); keepAwake(true); updPlayer();
   speakStep();
@@ -391,7 +449,7 @@ async function keepAwake(on) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (wakeLock) wakeLock = null;
-  if (PLAY && !hasAudio()) { keepAwake(true); if (!SS.speaking) { GEN++; SS.cancel(); speakStep(); } }
+  if (PLAY && !hasAudio() && !HLM) { keepAwake(true); if (!useLive() && SS && !SS.speaking) { GEN++; SS.cancel(); speakStep(); } }
   syncSoon(500);
 });
 function updPlayer() {
@@ -576,7 +634,10 @@ async function hlGo(k) {
   } else hlSpeak(it, g);
 }
 function hlSpeak(it, g) {
-  HSEG = null; if (!SS) return toast('Sem voz neste aparelho.');
+  HSEG = null;
+  if (useLive()) { const txt = (S.prefs.readNum ? 'Page ' + String(it.n).toUpperCase() + '. ' : '') + it.b.sent[it.i].slice(it.r[0], it.r[1] + 1).join(' ');
+    keepAwake(true); ttsOnce(txt).then(() => { if (g === GEN && PLAY) setTimeout(() => g === GEN && hlDone(), 500); }); return; }
+  if (!SS) return toast('Sem voz neste aparelho.');
   const txt = (S.prefs.readNum ? 'Page ' + String(it.n).toUpperCase() + '. ' : '') + it.b.sent[it.i].slice(it.r[0], it.r[1] + 1).join(' ');
   const u = new SpeechSynthesisUtterance(txt), v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
   u.rate = S.prefs.rate; u.onend = () => { if (g === GEN && PLAY) setTimeout(() => g === GEN && hlDone(), 500); };
@@ -618,10 +679,13 @@ function settings() {
     ${BOOK.audioT ? '<label>Voz gravada (Bella)</label><p class="note" id="s-aust">Verificando…</p><div class="row"><button class="btn pri" id="s-audl">Baixar áudio deste livro</button><button class="btn" id="s-aurm">Apagar áudio do aparelho</button></div>' : ''}
     ${S.ub[BOOK.code] ? '<div class="row"><button class="btn" id="s-delbk">Apagar este livro</button></div>' : ''}` : '';
   sheet(`<h3>Ajustes</h3>
-    <label for="s-voice">Voz em inglês</label>
+    <label for="s-eng">Voz para os livros sem voz gravada</label>
+    <select id="s-eng"><option value="iphone" ${p.engine !== 'bella' ? 'selected' : ''}>Samantha (voz do iPhone)</option><option value="bella" ${p.engine === 'bella' ? 'selected' : ''}>Bella no aparelho (experimental)</option></select>
+    <p class="note" id="s-lst"></p>
+    <label for="s-voice">Voz do iPhone</label>
     <select id="s-voice">${vopts || '<option>Nenhuma voz encontrada</option>'}</select>
     <div class="row"><button class="btn" id="s-test">Ouvir amostra</button></div>
-    <p class="note">Esta voz só é usada nos livros sem voz gravada. Os livros marcados “voz gravada” usam a voz Bella, que toca também com a tela bloqueada.</p>
+    <p class="note">A voz do iPhone só é usada nos livros sem voz gravada, quando a Bella no aparelho está desligada. Os livros marcados “voz gravada” usam a voz Bella, que toca também com a tela bloqueada.</p>
     <label for="s-rate">Velocidade: <span id="s-rv">${p.rate}</span>×</label>
     <input type="range" id="s-rate" min="0.6" max="1.6" step="0.05" value="${p.rate}" style="width:100%">
     <label class="chk"><input type="checkbox" id="s-num" ${p.readNum ? 'checked' : ''}> Ler o número da página</label>
@@ -644,10 +708,11 @@ function settings() {
     <div class="row"><button class="btn" data-close>Fechar</button></div>`);
   if (BOOK) $('#s-cat').value = (S.cats[BOOK.code] && S.cats[BOOK.code].v) || (S.ub[BOOK.code] ? S.ub[BOOK.code].cat : BOOK.cat || 'egw');
   $('#s-sleep').value = sleepT ? sleepT.min : '0';
-  offlineStatus(); audioStatus();
+  offlineStatus(); audioStatus(); liveStatus();
   $('#sheetin').onchange = e => {
     const t = e.target, id = t.id;
     if (id === 's-voice') S.prefs.voice = t.value;
+    else if (id === 's-eng') { S.prefs.engine = t.value; if (t.value === 'bella') { if (LIVE.state === 'fail') { LIVE.state = 'off'; LIVE.w = null; } liveCall({type: 'load'}); } liveStatus(); }
     else if (id === 's-num') S.prefs.readNum = t.checked;
     else if (id === 's-word') S.prefs.readWord = t.checked;
     else if (id === 's-sword') { S.prefs.showWord = t.checked; if (BOOK) { renderBook(); setCur(CUR, false); } }
@@ -664,6 +729,7 @@ function settings() {
   $('#sheetin').onclick = async e => {
     const t = e.target;
     if ('close' in t.dataset) closeSheet();
+    else if (t.id === 's-test' && useLive()) { stop(); unlockAU(); toast(LIVE.state === 'ready' ? 'Gerando…' : 'Carregando a Bella… pode levar alguns minutos na 1ª vez.'); ttsOnce('Page nineteen. He was the Word of God, God’s thought made audible.'); }
     else if (t.id === 's-test') { if (!SS) return; SS.cancel(); const u = new SpeechSynthesisUtterance('Page nineteen. He was the Word of God, God’s thought made audible.'); const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } u.rate = S.prefs.rate; SS.speak(u); }
     else if (t.id === 's-sync') { S.gh.token = $('#s-tok').value.trim(); save(false); $('#s-ss').textContent = 'Sincronizando…'; $('#s-ss').textContent = await syncNow(true); }
     else if (t.id === 's-dl') downloadAll(true);
@@ -889,5 +955,6 @@ addEventListener('popstate', () => { const c = location.hash.slice(1); if (c) op
   setTimeout(() => downloadAll(false), 3000);
   loadAddIdx();
   syncSoon(1500);
+  if (S.prefs.engine === 'bella') setTimeout(() => liveCall({type: 'load'}), 4000);
 })();
 }
