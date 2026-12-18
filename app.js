@@ -223,12 +223,19 @@ function loopMark(el) { if (!el.querySelector('.loop')) el.querySelector('.pn').
 
 // ---------- leitura em voz alta ----------
 let PLAY = false, REP = false, SI = -1, GEN = 0, voices = [], wakeLock = null, sleepT = null, userScroll = 0;
+const NOVELTY = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
+const vq = v => { const u = (v.voiceURI || '') + ' ' + v.name;
+  return /premium/i.test(u) ? 3 : /enhanced|improved/i.test(u) ? 2 : /siri/i.test(u) ? 2 : /compact/i.test(u) ? 0 : 1; };
+const vqLabel = v => ['básica', '', 'melhorada', 'premium'][vq(v)];
 function loadVoices() {
-  voices = SS ? SS.getVoices().filter(v => /^en/i.test(v.lang)) : [];
-  const score = v => (/premium/i.test(v.name) ? 4 : /enhanced|improved/i.test(v.name) ? 2 : 0)
-    + (/ava|zoe|samantha|allison|susan|serena|karen|moira|tessa|kate|fiona|joelle|nicky|evelyn|female|aria|jenny|libby|sonia/i.test(v.name) ? 1 : 0)
-    + (v.localService ? 0.5 : 0);
+  voices = SS ? SS.getVoices().filter(v => /^en/i.test(v.lang) && !NOVELTY.test(v.name)) : [];
+  const score = v => vq(v) * 10
+    + (/ava|zoe|samantha|allison|susan|serena|karen|moira|tessa|kate|fiona|joelle|nicky|evelyn|female|aria|jenny|libby|sonia/i.test(v.name) ? 2 : 0)
+    + (/en-US/i.test(v.lang) ? 1 : 0) + (v.localService ? 0.5 : 0);
   voices.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+  // se a voz escolhida é a básica e existe a melhorada com o mesmo nome, usa a melhorada
+  const cur = voices.find(v => v.voiceURI === S.prefs.voice);
+  if (cur) { const up = voices.find(v => v.name === cur.name && v.lang === cur.lang && vq(v) > vq(cur)); if (up) { S.prefs.voice = up.voiceURI; save(false); } }
 }
 if (SS) { loadVoices(); SS.addEventListener && SS.addEventListener('voiceschanged', loadVoices); }
 const pickVoice = () => voices.find(v => v.voiceURI === S.prefs.voice) || voices[0] || null;
@@ -599,7 +606,7 @@ function toast(m, ms = 2600) { const t = $('#toast'); t.textContent = m; t.hidde
 function settings() {
   loadVoices();
   const p = S.prefs, cur = pickVoice();
-  const vopts = voices.map(v => `<option value="${esc(v.voiceURI)}" ${cur && v.voiceURI === cur.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+  const vopts = voices.map(v => `<option value="${esc(v.voiceURI)}" ${cur && v.voiceURI === cur.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})${vqLabel(v) ? ' · ' + vqLabel(v) : ''}</option>`).join('');
   const bk = BOOK ? `<h3 style="margin-top:26px">Este livro</h3>
     <label for="s-logos">Código do livro no Logos/biblia.com</label>
     <input type="text" id="s-logos" value="${esc(logosRes(BOOK))}" placeholder="ex.: iv-da" autocapitalize="off" autocomplete="off">
