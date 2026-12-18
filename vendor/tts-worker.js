@@ -1,11 +1,17 @@
 // Gera a voz Bella (Kokoro, Apache-2.0) dentro do aparelho. O modelo (~90 MB) é baixado do Hugging Face na 1ª vez e fica guardado.
-import { KokoroTTS } from './kokoro.web.js';
+// O motor (onnxruntime-web) fica aqui mesmo em vendor/, para poder usar vários núcleos quando a página está isolada.
+const NT = new URL(import.meta.url).searchParams.get('nt') === '1';
+if (NT) { try { self.SharedArrayBuffer = undefined; } catch (e) {} }   // 2ª tentativa: um núcleo só
 let tts = null, loading = null;
 async function load() {
   if (tts) return;
-  if (!loading) loading = KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {dtype: 'q8', device: 'wasm',
-    progress_callback: p => { if (p && p.status === 'progress') self.postMessage({type: 'progress', file: p.file, loaded: p.loaded, total: p.total}); }})
-    .then(t => { tts = t; });
+  if (!loading) loading = (async () => {
+    const {KokoroTTS, env} = await import('./kokoro.web.js');
+    env.wasmPaths = new URL('./', import.meta.url).href;
+    tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {dtype: 'q8', device: 'wasm',
+      progress_callback: p => { if (p && p.status === 'progress') self.postMessage({type: 'progress', file: p.file, loaded: p.loaded, total: p.total}); }});
+    self.postMessage({type: 'info', threads: !NT && !!self.crossOriginIsolated});
+  })();
   await loading;
 }
 self.onmessage = async e => {

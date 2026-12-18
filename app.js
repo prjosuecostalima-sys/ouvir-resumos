@@ -179,23 +179,27 @@ function auOnce(url) {
   });
 }
 // ---------- Bella ao vivo (Kokoro no aparelho) ----------
-const LIVE = {w: null, id: 0, cb: new Map(), cache: new Map(), state: 'off', pct: 0, err: ''};
+const LIVE = {w: null, nt: false, pend: new Map(), id: 0, cb: new Map(), cache: new Map(), state: 'off', pct: 0, err: ''};
 const useLive = () => S.prefs.engine === 'bella' && LIVE.state !== 'fail';
 function liveWorker() {
   if (LIVE.w) return LIVE.w;
-  try { LIVE.w = new Worker('vendor/tts-worker.js', {type: 'module'}); } catch (e) { LIVE.state = 'fail'; LIVE.err = 'Este aparelho não roda a voz.'; return null; }
+  try { LIVE.w = new Worker('vendor/tts-worker.js' + (LIVE.nt ? '?nt=1' : ''), {type: 'module'}); } catch (e) { LIVE.state = 'fail'; LIVE.err = 'Este aparelho não roda a voz.'; return null; }
   LIVE.state = 'loading';
   LIVE.w.onmessage = e => {
     const m = e.data;
     if (m.type === 'progress') { if (m.total && /\.onnx$/.test(m.file || '')) { LIVE.pct = Math.round(100 * m.loaded / m.total); liveStatus(); } return; }
     if (m.type === 'ready' || m.type === 'audio') { if (LIVE.state !== 'ready') { LIVE.state = 'ready'; liveStatus(); } }
+    if (m.type === 'error' && LIVE.state !== 'ready' && !LIVE.nt && self.crossOriginIsolated) {
+      // vários núcleos não deram certo: tenta de novo com um só
+      LIVE.nt = true; LIVE.w.terminate(); LIVE.w = null; const w = liveWorker(); if (w) for (const [id, msg] of LIVE.pend) w.postMessage(msg); return;
+    }
     if (m.type === 'error' && LIVE.state !== 'ready') { LIVE.state = 'fail'; LIVE.err = m.msg; liveStatus(); toast('Bella não carregou. Usando a Samantha.'); }
-    const f = LIVE.cb.get(m.id); if (f) { LIVE.cb.delete(m.id); f(m); }
+    const f = LIVE.cb.get(m.id); LIVE.pend.delete(m.id); if (f) { LIVE.cb.delete(m.id); f(m); }
   };
   LIVE.w.onerror = () => { LIVE.state = 'fail'; LIVE.err = 'Erro ao iniciar a voz.'; liveStatus(); for (const f of LIVE.cb.values()) f({type: 'error'}); LIVE.cb.clear(); };
   return LIVE.w;
 }
-function liveCall(msg) { return new Promise(res => { const w = liveWorker(); if (!w) return res({type: 'error'}); const id = ++LIVE.id; LIVE.cb.set(id, res); w.postMessage(Object.assign({id}, msg)); }); }
+function liveCall(msg) { return new Promise(res => { const w = liveWorker(); if (!w) return res({type: 'error'}); const id = ++LIVE.id, mm = Object.assign({id}, msg); LIVE.cb.set(id, res); LIVE.pend.set(id, mm); w.postMessage(mm); }); }
 function liveGet(text) {
   let p = LIVE.cache.get(text);
   if (!p) {
@@ -311,7 +315,7 @@ function speakStep() {
   markSent(CUR, SI);
   if (!txt || !txt.trim()) return advance(g);
   if (useLive()) {
-    for (let k = 1; k <= 2; k++) { const nx = peekText(CUR, SI + k); if (nx) liveGet(nx); }
+    for (let k = 1; k <= 6; k++) { const nx = peekText(CUR, SI + k); if (nx) liveGet(nx); }
     liveSay(txt, g).then(ok => { if (g !== GEN || !PLAY) return; if (ok) advance(g); else { speakNative(txt, g); } });
     return;
   }
@@ -712,7 +716,7 @@ function settings() {
   $('#sheetin').onchange = e => {
     const t = e.target, id = t.id;
     if (id === 's-voice') S.prefs.voice = t.value;
-    else if (id === 's-eng') { S.prefs.engine = t.value; if (t.value === 'bella') { if (LIVE.state === 'fail') { LIVE.state = 'off'; LIVE.w = null; } liveCall({type: 'load'}); } liveStatus(); }
+    else if (id === 's-eng') { S.prefs.engine = t.value; save(false); if (t.value === 'bella' && !self.crossOriginIsolated && navigator.serviceWorker && navigator.serviceWorker.controller) { location.reload(); return; } if (t.value === 'bella') { if (LIVE.state === 'fail') { LIVE.state = 'off'; LIVE.w = null; } liveCall({type: 'load'}); } liveStatus(); }
     else if (id === 's-num') S.prefs.readNum = t.checked;
     else if (id === 's-word') S.prefs.readWord = t.checked;
     else if (id === 's-sword') { S.prefs.showWord = t.checked; if (BOOK) { renderBook(); setCur(CUR, false); } }
@@ -955,6 +959,10 @@ addEventListener('popstate', () => { const c = location.hash.slice(1); if (c) op
   setTimeout(() => downloadAll(false), 3000);
   loadAddIdx();
   syncSoon(1500);
-  if (S.prefs.engine === 'bella') setTimeout(() => liveCall({type: 'load'}), 4000);
+  if (S.prefs.engine === 'bella') {
+    // com a página isolada a Bella usa vários núcleos; recarrega uma vez quando o service worker já controla a página
+    if (!self.crossOriginIsolated && navigator.serviceWorker && navigator.serviceWorker.controller && !sessionStorage.getItem('coi')) { sessionStorage.setItem('coi', '1'); location.reload(); return; }
+    setTimeout(() => liveCall({type: 'load'}), 4000);
+  }
 })();
 }
