@@ -29,6 +29,7 @@
     <select id="chap" aria-label="Capítulo"></select>
     <form id="goto"><input id="gopg" type="number" inputmode="numeric" placeholder="Pág." aria-label="Ir para a página"><button>Ir</button></form>
   </div>
+  <div id="photo" hidden></div>
 </header>
 
 <main id="main"></main>
@@ -52,6 +53,26 @@
   </div>
 </footer>
 
+<div id="paint" hidden>
+  <div id="pcv"><canvas id="pbase"></canvas><canvas id="pdraw"></canvas></div>
+  <div id="ptools">
+    <button data-pc="#e53935" class="pc on" style="background:#e53935" aria-label="Vermelho"></button>
+    <button data-pc="#fdd835" class="pc" style="background:#fdd835" aria-label="Amarelo"></button>
+    <button data-pc="#43a047" class="pc" style="background:#43a047" aria-label="Verde"></button>
+    <button data-pc="#1e88e5" class="pc" style="background:#1e88e5" aria-label="Azul"></button>
+    <button data-pc="#ffffff" class="pc" style="background:#fff" aria-label="Branco"></button>
+    <button data-pc="#111111" class="pc" style="background:#111" aria-label="Preto"></button>
+    <button id="psz" class="pill">Fino</button>
+    <button id="perase" class="pill">Borracha</button>
+    <button id="pundo" class="pill">Desfazer</button>
+    <button id="pclear" class="pill">Limpar desenho</button>
+    <span style="flex:1"></span>
+    <button id="pcancel" class="pill">Cancelar</button>
+    <button id="psave" class="pill pri">Salvar</button>
+  </div>
+</div>
+<div id="pview" hidden></div>
+<input id="pfile" type="file" accept="image/*" hidden>
 <div id="sheet" hidden><div id="sheetin"></div></div>
 <div id="toast" hidden></div>
 <input id="file" type="file" accept=".md,.txt,text/plain,text/markdown" hidden>

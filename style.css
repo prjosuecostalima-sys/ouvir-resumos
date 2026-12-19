@@ -36,7 +36,7 @@ main{padding:12px 14px calc(150px + env(safe-area-inset-bottom));max-width:760px
 .btn.pri{background:var(--acc);color:#fff;border-color:transparent}
 @media (prefers-color-scheme:dark){.btn.pri{color:#14161b}}
 .ch{font:600 20px/1.3 ui-serif,Georgia,serif;margin:28px 0 8px;color:var(--acc)}
-.pg{display:flex;gap:12px;padding:10px 8px;border-radius:12px;scroll-margin-top:150px}
+.pg{display:flex;gap:12px;padding:10px 8px;border-radius:12px;scroll-margin-top:calc(var(--toph,150px) + 8px)}
 .pg.cur{background:color-mix(in srgb,var(--acc) 7%,transparent)}
 .pn{flex:none;width:56px;text-align:center;padding-top:2px}
 .pn a{display:block;font:700 18px system-ui;color:var(--acc);text-decoration:none;padding:6px 0;border-radius:10px;border:1px solid var(--line);background:var(--card)}
@@ -80,3 +80,21 @@ footer#player{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--
 .addf{display:block;margin:6px auto 0;font-size:12px;color:var(--mut);border:1px dashed var(--line);border-radius:8px;padding:4px 6px;min-height:32px}
 mark.ad{text-decoration:underline dotted;text-underline-offset:3px}
 .tx s.rp{display:none}
+
+/* foto de memorização do livro */
+#photo{position:relative;background:#0e1014;height:clamp(140px,26vh,250px)}
+#photo.empty{height:auto;background:none;padding:0 10px 10px}
+#photo .ph{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#photo .add{width:100%;min-height:44px;border:1.5px dashed rgba(255,255,255,.6);border-radius:12px;color:#fff;font-size:15px}
+#photo .pbtn{position:absolute;bottom:8px;display:flex;gap:6px;right:8px}
+#photo .pbtn button{min-width:40px;min-height:40px;border-radius:99px;background:rgba(0,0,0,.55);color:#fff;font-size:15px;padding:0 12px}
+#pview{position:fixed;inset:0;z-index:30;background:#000}
+#pview img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#paint{position:fixed;inset:0;z-index:30;background:#0e1014;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+#pcv{flex:1;position:relative;overflow:hidden;touch-action:none}
+#pcv canvas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#ptools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:#1d2027;color:#fff}
+#ptools .pc{width:34px;height:34px;border-radius:99px;border:2px solid #555}
+#ptools .pc.on{border:3px solid #fff;box-shadow:0 0 0 2px #1b3a6b}
+#ptools .pill{color:#fff;border:1px solid #555}
+#ptools .pill.on,#ptools .pill.pri{background:#fff;color:#1b3a6b}

@@ -20,17 +20,20 @@ const save = (sync = true) => {
 
 // ---------- IndexedDB para livros adicionados ----------
 const idb = new Promise((res, rej) => {
-  const r = indexedDB.open('ouvir', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('books');
+  const r = indexedDB.open('ouvir', 2);
+  r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('books')) db.createObjectStore('books'); if (!db.objectStoreNames.contains('pics')) db.createObjectStore('pics'); };
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
 });
-const dbDo = (mode, fn) => idb.then(db => new Promise((res, rej) => {
-  const t = db.transaction('books', mode), st = t.objectStore('books'); const r = fn(st);
+const dbDo = (mode, fn, store = 'books') => idb.then(db => new Promise((res, rej) => {
+  const t = db.transaction(store, mode), st = t.objectStore(store); const r = fn(st);
   t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error);
 }));
 const ubGet = code => dbDo('readonly', st => st.get(code));
 const ubPut = book => dbDo('readwrite', st => st.put(book, book.code));
 const ubDel = code => dbDo('readwrite', st => st.delete(code));
+const picGet = code => dbDo('readonly', st => st.get(code), 'pics');
+const picPut = (code, v) => dbDo('readwrite', st => st.put(v, code), 'pics');
+const picDel = code => dbDo('readwrite', st => st.delete(code), 'pics');
 
 // ---------- dados ----------
 let INDEX = [];          // livros embutidos
@@ -70,6 +73,7 @@ function setTab(t) {
 }
 function header(inBook) {
   $('#back').hidden = !inBook; $('#tabs').hidden = inBook; $('#bookbar').hidden = !inBook;
+  showPhoto(inBook ? BOOK.code : null);
   $('#ttl').textContent = inBook ? BOOK.title : 'Ouvir Resumos';
 }
 function showLibrary() {
@@ -588,7 +592,7 @@ async function startHL(code) {
   list.sort((x, y) => (order.get(x.b.code) ?? 1e9) - (order.get(y.b.code) ?? 1e9) || x.i - y.i || ((x.h.a < 0 ? 1e9 : x.h.a) - (y.h.a < 0 ? 1e9 : y.h.a)));
   if (!list.length) return toast('Não achei o texto dos destaques.');
   BOOK = null; HLM = {list, k: 0, code}; REP = false;
-  $('#back').hidden = false; $('#tabs').hidden = true; $('#bookbar').hidden = true;
+  $('#back').hidden = false; $('#tabs').hidden = true; $('#bookbar').hidden = true; showPhoto(null);
   $('#ttl').textContent = code ? 'Destaques · ' + list[0].b.title : 'Meus destaques';
   main.innerHTML = list.map((it, k) => `<div class="pg" id="h${k}" data-hk="${k}">
     <div class="pn"><a href="${esc(logosFor(it.b, it.n) || '#')}" target="_blank" rel="noopener"${logosFor(it.b, it.n) ? '' : ' data-nolink="1"'}>${it.n}</a>${S.prefs.showWord && it.w ? `<i>${esc(it.w)}</i>` : ''}</div>
@@ -668,6 +672,84 @@ function hlResume() {
 function sheet(html) { $('#sheetin').innerHTML = html; $('#sheet').hidden = false; $('#sheetin').onclick = null; $('#sheetin').onchange = null; }
 function closeSheet() { $('#sheet').hidden = true; }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+// ---------- foto de memorização (uma por livro, fica fixa no alto) ----------
+let PURL = [];
+async function showPhoto(code) {
+  const box = $('#photo'); PURL.forEach(u => URL.revokeObjectURL(u)); PURL = [];
+  if (!code) { box.hidden = true; box.innerHTML = ''; return; }
+  let pic = null; try { pic = await picGet(code); } catch (e) {}
+  if (!BOOK || BOOK.code !== code) return;
+  box.hidden = false; box.dataset.code = code;
+  if (!pic) { box.className = 'empty'; box.innerHTML = '<button class="add" id="ph-add">＋ Foto para memorizar este livro</button>'; return; }
+  const u1 = URL.createObjectURL(pic.orig), u2 = pic.draw ? URL.createObjectURL(pic.draw) : null; PURL = [u1, u2].filter(Boolean);
+  box.className = '';
+  box.innerHTML = `<img class="ph" src="${u1}" alt="">${u2 ? `<img class="ph" src="${u2}" alt="">` : ''}
+    <div class="pbtn"><button id="ph-paint" aria-label="Pintar na foto">✎ Pintar</button><button id="ph-swap" aria-label="Trocar foto">Trocar</button></div>`;
+}
+function shrinkImage(file, max = 1600) {
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+      c.toBlob(b => b ? res({b, w: c.width, h: c.height}) : rej(), 'image/jpeg', 0.87); };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(); }; im.src = u;
+  });
+}
+$('#photo').addEventListener('click', e => {
+  const t = e.target.closest('button, img'); if (!t) return;
+  if (t.id === 'ph-add' || t.id === 'ph-swap') { $('#pfile').value = ''; $('#pfile').click(); }
+  else if (t.id === 'ph-paint') openPaint();
+  else if (t.classList.contains('ph')) { const v = $('#pview'); v.innerHTML = [...$('#photo').querySelectorAll('img.ph')].map(i => `<img src="${i.src}" alt="">`).join(''); v.hidden = false; }
+});
+$('#pview').addEventListener('click', () => { $('#pview').hidden = true; $('#pview').innerHTML = ''; });
+$('#pfile').addEventListener('change', async e => {
+  const f = e.target.files[0], code = $('#photo').dataset.code; if (!f || !code) return;
+  try { const r = await shrinkImage(f); await picPut(code, {orig: r.b, draw: null, w: r.w, h: r.h, t: now()}); await showPhoto(code); toast('Foto guardada neste aparelho.'); }
+  catch (err) { toast('Não consegui abrir essa imagem.'); }
+});
+// pintar: o desenho fica numa camada separada, então dá para apagar sem estragar a foto
+const PT = {pic: null, color: '#e53935', size: 0.006, erase: false, undo: [], drawing: false, last: null};
+async function openPaint() {
+  const code = $('#photo').dataset.code, pic = await picGet(code); if (!pic) return;
+  PT.pic = pic; PT.code = code; PT.undo = [];
+  const base = $('#pbase'), draw = $('#pdraw'); $('#paint').hidden = false;
+  base.width = draw.width = pic.w; base.height = draw.height = pic.h;
+  const box = $('#pcv').getBoundingClientRect(), k = Math.min(box.width / pic.w, box.height / pic.h);
+  [base, draw].forEach(c => { c.style.width = pic.w * k + 'px'; c.style.height = pic.h * k + 'px'; });
+  const bi = await createImageBitmap(pic.orig); base.getContext('2d').drawImage(bi, 0, 0);
+  const dc = draw.getContext('2d'); dc.clearRect(0, 0, pic.w, pic.h);
+  if (pic.draw) dc.drawImage(await createImageBitmap(pic.draw), 0, 0);
+}
+function ptPos(e) { const c = $('#pdraw'), r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; }
+$('#pdraw').addEventListener('pointerdown', e => {
+  const c = $('#pdraw'), x = c.getContext('2d'); c.setPointerCapture(e.pointerId);
+  PT.undo.push(x.getImageData(0, 0, c.width, c.height)); if (PT.undo.length > 25) PT.undo.shift();
+  PT.drawing = true; PT.last = ptPos(e);
+  x.globalCompositeOperation = PT.erase ? 'destination-out' : 'source-over';
+  x.strokeStyle = x.fillStyle = PT.color; x.lineCap = x.lineJoin = 'round'; x.lineWidth = Math.max(c.width, c.height) * (PT.erase ? PT.size * 3 : PT.size);
+  x.beginPath(); x.arc(PT.last[0], PT.last[1], x.lineWidth / 2, 0, 7); x.fill();
+});
+$('#pdraw').addEventListener('pointermove', e => {
+  if (!PT.drawing) return; const x = $('#pdraw').getContext('2d'), p = ptPos(e);
+  x.beginPath(); x.moveTo(PT.last[0], PT.last[1]); x.lineTo(p[0], p[1]); x.stroke(); PT.last = p;
+});
+['pointerup', 'pointercancel'].forEach(ev => $('#pdraw').addEventListener(ev, () => { PT.drawing = false; }));
+$('#ptools').addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t) return;
+  const c = $('#pdraw'), x = c.getContext('2d');
+  if (t.dataset.pc) { PT.color = t.dataset.pc; PT.erase = false; $('#perase').classList.remove('on'); document.querySelectorAll('#ptools .pc').forEach(b => b.classList.toggle('on', b === t)); }
+  else if (t.id === 'psz') { const z = [[0.006, 'Fino'], [0.014, 'Médio'], [0.03, 'Grosso']], i = (z.findIndex(v => v[0] === PT.size) + 1) % z.length; PT.size = z[i][0]; t.textContent = z[i][1]; }
+  else if (t.id === 'perase') { PT.erase = !PT.erase; t.classList.toggle('on', PT.erase); }
+  else if (t.id === 'pundo') { const d = PT.undo.pop(); if (d) x.putImageData(d, 0, 0); }
+  else if (t.id === 'pclear') { PT.undo.push(x.getImageData(0, 0, c.width, c.height)); x.clearRect(0, 0, c.width, c.height); }
+  else if (t.id === 'pcancel') $('#paint').hidden = true;
+  else if (t.id === 'psave') {
+    const empty = !x.getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v);
+    const draw = empty ? null : await new Promise(r => c.toBlob(r, 'image/png'));
+    await picPut(PT.code, Object.assign({}, PT.pic, {draw, t: now()})); $('#paint').hidden = true; showPhoto(PT.code); toast('Desenho salvo.');
+  }
+});
 function toast(m, ms = 2600) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); }
 
 function settings() {
@@ -949,6 +1031,7 @@ main.addEventListener('click', e => {
 ['touchmove', 'wheel'].forEach(ev => addEventListener(ev, () => { userScroll = now(); }, {passive: true}));
 addEventListener('popstate', () => { const c = location.hash.slice(1); if (c) openBook(c); else showLibrary(); });
 
+try { new ResizeObserver(() => document.documentElement.style.setProperty('--toph', $('#top').offsetHeight + 'px')).observe($('#top')); } catch (e) {}
 // ---------- início ----------
 (async () => {
   await loadIndex();
