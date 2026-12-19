@@ -7,7 +7,7 @@ const SS = window.speechSynthesis;
 
 // ---------- estado salvo ----------
 const KEY = 'ouvir.v1';
-const DEF = {prefs:{voice:'',rate:1,readNum:true,readWord:false,showWord:true,wake:true,link:'biblia',engine:'iphone'},
+const DEF = {prefs:{voice:'',rate:1,readNum:true,readWord:false,showWord:true,wake:true,link:'biblia',engine:'iphone',pao:false},
   pos:{}, cats:{}, logos:{}, hl:{}, ub:{}, cut:{}, gh:{token:'',gist:'',last:0}};
 let S;
 try { S = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEY) || '{}')); }
@@ -126,13 +126,24 @@ async function openBook(code, pageN, opts = {}) {
   $('#player').hidden = false; updPlayer();
 }
 
+// imagens PAO (opcional, ligado em ⚙︎): o arquivo de imagens fica só no aparelho (IndexedDB), nunca no site
+let PAOURL = null;
+async function loadPao() { if (PAOURL) URL.revokeObjectURL(PAOURL); PAOURL = null; try { const b = await picGet('__pao'); if (b) PAOURL = URL.createObjectURL(b); } catch (e) {}
+  document.documentElement.style.setProperty('--paourl', PAOURL ? `url(${PAOURL})` : 'none'); }
+const paoIdx = k => k >= 1 && k <= 100 ? k - 1 : (k % 100 === 0 && k >= 200 && k <= 1000 ? 98 + k / 100 : -1);
+const paoFace = (k, cls) => { const i = paoIdx(k); return i < 0 ? '' : `<span class="pao ${cls}" style="background-position:${(i % 10) / 9 * 100}% ${Math.floor(i / 10) / 10 * 100}%"></span>`; };
+function paoHTML(n) {
+  if (!S.prefs.pao || !PAOURL) return ''; const v = parseInt(n, 10); if (!(v > 0) || String(v) !== String(n).trim()) return '';
+  const two = v % 100, hund = Math.min(1000, v - two);
+  return '<span class="paos">' + (two ? paoFace(two, 'big') + (hund >= 100 ? paoFace(hund, 'sm') : '') : paoFace(v >= 1000 ? 1000 : hund, 'big')) + '</span>';
+}
 function pageHTML(p, i) {
   const [n, w, t] = p;
   const rp = replMap(BOOK.code, n);
   const sent = BOOK.sent[i].map((s, k) => isCut(BOOK.code, n, k) ? `<s data-s="${k}" class="cut">${esc(s)}</s>` : rp[k] ? `<s data-s="${k}" class="rp">${esc(s)}</s><mark class="${esc(rp[k].c)} ad" data-id="${esc(rp[k].id)}">${esc(rp[k].text)}</mark>` : `<s data-s="${k}">${esc(s)}</s>`).join(' ');
   return `<div class="pg" id="p${i}" data-i="${i}">
     <div class="pn"><a href="${esc(logosUrl(BOOK.code, n) || '#')}" target="_blank" rel="noopener" data-n="${n}"${logosUrl(BOOK.code, n) ? '' : ' data-nolink="1"'}>${n}</a>
-    ${S.prefs.showWord && w ? `<i>${esc(w)}</i>` : ''}<button class="addf" data-addf="${i}" aria-label="Adicionar frase">+ frase</button></div>
+    ${S.prefs.showWord && w ? `<i>${esc(w)}</i>` : ''}${paoHTML(n)}<button class="addf" data-addf="${i}" aria-label="Adicionar frase">+ frase</button></div>
     <div class="tx">${sent}${pageAdds(BOOK.code, n).map(h => ` <mark class="${esc(h.c)} ad" data-id="${esc(h.id)}">${esc(h.text)}</mark>`).join('')}</div></div>`;
 }
 // frases que o Josué acrescentou (destaques com ad:1)
@@ -835,13 +846,15 @@ function settings() {
     <h3 style="margin-top:26px">Uso sem internet</h3>
     <p class="note" id="s-off">Verificando…</p>
     <div class="row"><button class="btn" id="s-dl">Baixar todos os livros agora</button><button class="btn" id="s-copy">Copiar destaques (texto)</button><button class="btn" id="s-cpad">Copiar frases que acrescentei</button></div>
-    <div class="row"><button class="btn" data-close>Fechar</button></div>`);
+    <div class="row"><button class="btn" data-close>Fechar</button></div>
+    <div class="tiny"><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
   if (BOOK) $('#s-cat').value = (S.cats[BOOK.code] && S.cats[BOOK.code].v) || (S.ub[BOOK.code] ? S.ub[BOOK.code].cat : BOOK.cat || 'egw');
   $('#s-sleep').value = sleepT ? sleepT.min : '0';
   offlineStatus(); audioStatus(); liveStatus();
   $('#sheetin').onchange = e => {
     const t = e.target, id = t.id;
     if (id === 's-voice') S.prefs.voice = t.value;
+    else if (id === 's-pao') { S.prefs.pao = t.checked; save(false); if (BOOK) { renderBook(); setCur(CUR, false); } settings(); return; }
     else if (id === 's-eng') { S.prefs.engine = t.value; save(false); if (t.value === 'bella' && !self.crossOriginIsolated && navigator.serviceWorker && navigator.serviceWorker.controller) { location.reload(); return; } if (t.value === 'bella') { if (LIVE.state === 'fail') { LIVE.state = 'off'; LIVE.w = null; } liveCall({type: 'load'}); } liveStatus(); }
     else if (id === 's-num') S.prefs.readNum = t.checked;
     else if (id === 's-word') S.prefs.readWord = t.checked;
@@ -867,6 +880,7 @@ function settings() {
     else if (t.id === 's-cpad') { const l = Object.values(S.hl).filter(h => h.ad && !h.del && !ADDIDX.has(h.id)).map(h => `${h.id}|${h.book}|${h.page}|${h.text}`).join('\n');
       if (!l) return toast('Todas as frases acrescentadas já têm a voz Bella.'); navigator.clipboard.writeText('FRASES PARA GRAVAR\n' + l).then(() => toast('Copiado. Cole na conversa para eu gravar com a Bella.'), () => toast('Não consegui copiar.')); }
     else if (t.id === 's-hlp') { closeSheet(); startHL(BOOK.code); }
+    else if (t.id === 's-paoload') { $('#paofile').value = ''; $('#paofile').click(); }
     else if (t.dataset.uncut) { S.cut[t.dataset.uncut] = {v: 0, t: now()}; save(); t.closest('p').remove(); const n = t.dataset.uncut.split('|')[1], i = BOOK.pages.findIndex(p => String(p[0]) === n); if (i >= 0) repaint(i); toast('Frase restaurada.'); }
     else if (t.id === 's-audl') downloadAudio();
     else if (t.id === 's-aurm') { await caches.delete('audio-' + BOOK.code); audioStatus(); toast('Áudio apagado do aparelho.'); }
@@ -1077,10 +1091,16 @@ main.addEventListener('click', e => {
 ['touchmove', 'wheel'].forEach(ev => addEventListener(ev, () => { userScroll = now(); }, {passive: true}));
 addEventListener('popstate', () => { const c = location.hash.slice(1); if (c) openBook(c); else showLibrary(); });
 
+$('#paofile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const bm = await createImageBitmap(f); if (bm.width !== 960 || bm.height !== 1056) return toast('Esse não é o arquivo de imagens certo.');
+    await picPut('__pao', f); await loadPao(); if (BOOK) { renderBook(); setCur(CUR, false); } closeSheet(); toast('Imagens carregadas neste aparelho.'); }
+  catch (err) { toast('Não consegui abrir esse arquivo.'); }
+});
 try { new ResizeObserver(() => document.documentElement.style.setProperty('--toph', $('#top').offsetHeight + 'px')).observe($('#top')); } catch (e) {}
 // ---------- início ----------
 (async () => {
-  await loadIndex();
+  await loadIndex(); await loadPao();
   for (let k = 0; !INDEX.length && k < 3; k++) { await new Promise(r => setTimeout(r, 1500)); await loadIndex(); }
   const c = location.hash.slice(1);
   if (c && (INDEX.some(b => b.code === c) || S.ub[c])) openBook(c); else showLibrary();

@@ -105,3 +105,10 @@ mark.ad{text-decoration:underline dotted;text-underline-offset:3px}
 .cutl{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .cutl .btn{flex:none}
 #selbar .pill{font-size:14px;padding:4px 10px;min-height:34px}
+.paos{display:block;position:relative;width:52px;height:52px;margin:6px auto 2px}
+.pao{display:block;border-radius:50%;background-image:var(--paourl);background-size:1000% 1100%;background-color:#fff;box-shadow:0 0 0 1px var(--line)}
+.pao.big{width:52px;height:52px}
+.pao.sm{position:absolute;right:-8px;bottom:-6px;width:24px;height:24px;box-shadow:0 0 0 2px var(--bg)}
+.tiny{margin-top:18px;text-align:right;font-size:10px;color:var(--mut);opacity:.55}
+.tiny input{width:11px;height:11px;margin:0 2px 0 0;vertical-align:middle}
+.tiny button{font-size:10px;color:var(--mut);text-decoration:underline}
