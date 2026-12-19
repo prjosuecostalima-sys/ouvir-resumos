@@ -847,7 +847,7 @@ function settings() {
     <p class="note" id="s-off">Verificando…</p>
     <div class="row"><button class="btn" id="s-dl">Baixar todos os livros agora</button><button class="btn" id="s-copy">Copiar destaques (texto)</button><button class="btn" id="s-cpad">Copiar frases que acrescentei</button></div>
     <div class="row"><button class="btn" data-close>Fechar</button></div>
-    <div class="tiny"><span style="float:left">Versão 18</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
+    <div class="tiny"><span style="float:left">Versão 19</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
   if (BOOK) $('#s-cat').value = (S.cats[BOOK.code] && S.cats[BOOK.code].v) || (S.ub[BOOK.code] ? S.ub[BOOK.code].cat : BOOK.cat || 'egw');
   $('#s-sleep').value = sleepT ? sleepT.min : '0';
   offlineStatus(); audioStatus(); liveStatus();
@@ -1093,8 +1093,12 @@ addEventListener('popstate', () => { const c = location.hash.slice(1); if (c) op
 
 $('#paofile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { const bm = await createImageBitmap(f); if (bm.width !== 960 || bm.height !== 1056) return toast('Esse não é o arquivo de imagens certo.');
-    await picPut('__pao', f); await loadPao(); if (BOOK) { renderBook(); setCur(CUR, false); } closeSheet(); toast('Imagens carregadas neste aparelho.'); }
+  try { const bm = await createImageBitmap(f), ar = bm.width / bm.height;
+    // aceita o arquivo mesmo se o iPhone mudou o tamanho ou o formato (ex.: salvo em Photos); só confere a proporção
+    if (Math.abs(ar - 960 / 1056) > 0.03 || bm.width < 300) return toast('Esse não é o arquivo de imagens certo. Use o imagens-pao.jpg que mandei na conversa.', 4500);
+    const c = document.createElement('canvas'); c.width = 960; c.height = 1056; c.getContext('2d').drawImage(bm, 0, 0, 960, 1056);
+    const jb = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+    await picPut('__pao', jb); await loadPao(); if (BOOK) { renderBook(); setCur(CUR, false); } closeSheet(); toast('Imagens carregadas neste aparelho.'); }
   catch (err) { toast('Não consegui abrir esse arquivo.'); }
 });
 try { new ResizeObserver(() => document.documentElement.style.setProperty('--toph', $('#top').offsetHeight + 'px')).observe($('#top')); } catch (e) {}
