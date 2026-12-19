@@ -581,7 +581,7 @@ function showHighlights() {
   const by = {}; all.forEach(h => (by[h.book] = by[h.book] || []).push(h));
   main.innerHTML = `<div class="add" style="margin:4px 0 8px"><button class="btn pri" data-hlplay="">▶ Ouvir todos os meus destaques</button></div>` +
     Object.entries(by).map(([code, hs]) => `<div class="sec"><h2 class="hh"><span>${esc(hs[0].title || code)} · ${hs.length}</span><button class="pill" data-hlplay="${esc(code)}">▶ Ouvir</button></h2>` +
-    hs.map(h => `<button class="hl" data-go="${esc(h.book)}" data-pg="${h.page}"><small>Página ${esc(h.page)}</small><mark class="${esc(h.c)}">${esc(h.text)}</mark></button>`).join('') + '</div>').join('');
+    hs.map(h => `<button class="hl" data-go="${esc(h.book)}" data-pg="${h.page}">${paoHTML(h.page)}<small>Página ${esc(h.page)}</small><mark class="${esc(h.c)}">${esc(h.text)}</mark></button>`).join('') + '</div>').join('');
 }
 
 // ---------- ouvir só os destaques ----------
@@ -621,7 +621,7 @@ async function startHL(code) {
   $('#back').hidden = false; $('#tabs').hidden = true; $('#bookbar').hidden = true; showPhoto(null);
   $('#ttl').textContent = code ? 'Destaques · ' + list[0].b.title : 'Meus destaques';
   main.innerHTML = list.map((it, k) => `<div class="pg" id="h${k}" data-hk="${k}">
-    <div class="pn"><a href="${esc(logosFor(it.b, it.n) || '#')}" target="_blank" rel="noopener"${logosFor(it.b, it.n) ? '' : ' data-nolink="1"'}>${it.n}</a>${S.prefs.showWord && it.w ? `<i>${esc(it.w)}</i>` : ''}</div>
+    <div class="pn"><a href="${esc(logosFor(it.b, it.n) || '#')}" target="_blank" rel="noopener"${logosFor(it.b, it.n) ? '' : ' data-nolink="1"'}>${it.n}</a>${S.prefs.showWord && it.w ? `<i>${esc(it.w)}</i>` : ''}${paoHTML(it.n)}</div>
     <div class="tx">${code ? '' : `<small class="hb">${esc(it.b.title)}</small>`}<mark class="${esc(it.h.c)}">${esc(it.h.text)}</mark></div></div>`).join('');
   window.scrollTo(0, 0);
   $('#player').hidden = false; updPlayer(); hlGo(0);
@@ -847,7 +847,7 @@ function settings() {
     <p class="note" id="s-off">Verificando…</p>
     <div class="row"><button class="btn" id="s-dl">Baixar todos os livros agora</button><button class="btn" id="s-copy">Copiar destaques (texto)</button><button class="btn" id="s-cpad">Copiar frases que acrescentei</button></div>
     <div class="row"><button class="btn" data-close>Fechar</button></div>
-    <div class="tiny"><span style="float:left">Versão 19</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
+    <div class="tiny"><span style="float:left">Versão 20</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
   if (BOOK) $('#s-cat').value = (S.cats[BOOK.code] && S.cats[BOOK.code].v) || (S.ub[BOOK.code] ? S.ub[BOOK.code].cat : BOOK.cat || 'egw');
   $('#s-sleep').value = sleepT ? sleepT.min : '0';
   offlineStatus(); audioStatus(); liveStatus();
