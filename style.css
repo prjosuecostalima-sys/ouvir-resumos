@@ -82,7 +82,7 @@ mark.ad{text-decoration:underline dotted;text-underline-offset:3px}
 .tx s.rp{display:none}
 
 /* foto de memorização do livro */
-#photo{position:relative;background:#0e1014;height:clamp(140px,26vh,250px)}
+#photo{position:relative;overflow:hidden;touch-action:none;background:#0e1014;height:clamp(140px,26vh,250px)}
 #photo.empty{height:auto;background:none;padding:0 10px 10px}
 #photo .ph{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #photo .add{width:100%;min-height:44px;border:1.5px dashed rgba(255,255,255,.6);border-radius:12px;color:#fff;font-size:15px}
@@ -98,3 +98,10 @@ mark.ad{text-decoration:underline dotted;text-underline-offset:3px}
 #ptools .pc.on{border:3px solid #fff;box-shadow:0 0 0 2px #1b3a6b}
 #ptools .pill{color:#fff;border:1px solid #555}
 #ptools .pill.on,#ptools .pill.pri{background:#fff;color:#1b3a6b}
+#photo .pz,#pview .pz{position:absolute;inset:0;transform-origin:50% 50%;will-change:transform}
+#pview{touch-action:none;overflow:hidden}
+#pv-x{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;width:44px;height:44px;border-radius:99px;background:rgba(0,0,0,.6);color:#fff;font-size:20px;z-index:2}
+.tx s.cut{display:none}
+.cutl{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.cutl .btn{flex:none}
+#selbar .pill{font-size:14px;padding:4px 10px;min-height:34px}

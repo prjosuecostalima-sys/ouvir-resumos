@@ -8,11 +8,11 @@ const SS = window.speechSynthesis;
 // ---------- estado salvo ----------
 const KEY = 'ouvir.v1';
 const DEF = {prefs:{voice:'',rate:1,readNum:true,readWord:false,showWord:true,wake:true,link:'biblia',engine:'iphone'},
-  pos:{}, cats:{}, logos:{}, hl:{}, ub:{}, gh:{token:'',gist:'',last:0}};
+  pos:{}, cats:{}, logos:{}, hl:{}, ub:{}, cut:{}, gh:{token:'',gist:'',last:0}};
 let S;
 try { S = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEY) || '{}')); }
 catch (e) { S = structuredClone(DEF); }
-S.prefs = Object.assign({}, DEF.prefs, S.prefs);
+S.prefs = Object.assign({}, DEF.prefs, S.prefs); S.cut = S.cut || {};
 const save = (sync = true) => {
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
   if (sync) syncSoon();
@@ -129,7 +129,7 @@ async function openBook(code, pageN, opts = {}) {
 function pageHTML(p, i) {
   const [n, w, t] = p;
   const rp = replMap(BOOK.code, n);
-  const sent = BOOK.sent[i].map((s, k) => rp[k] ? `<s data-s="${k}" class="rp">${esc(s)}</s><mark class="${esc(rp[k].c)} ad" data-id="${esc(rp[k].id)}">${esc(rp[k].text)}</mark>` : `<s data-s="${k}">${esc(s)}</s>`).join(' ');
+  const sent = BOOK.sent[i].map((s, k) => isCut(BOOK.code, n, k) ? `<s data-s="${k}" class="cut">${esc(s)}</s>` : rp[k] ? `<s data-s="${k}" class="rp">${esc(s)}</s><mark class="${esc(rp[k].c)} ad" data-id="${esc(rp[k].id)}">${esc(rp[k].text)}</mark>` : `<s data-s="${k}">${esc(s)}</s>`).join(' ');
   return `<div class="pg" id="p${i}" data-i="${i}">
     <div class="pn"><a href="${esc(logosUrl(BOOK.code, n) || '#')}" target="_blank" rel="noopener" data-n="${n}"${logosUrl(BOOK.code, n) ? '' : ' data-nolink="1"'}>${n}</a>
     ${S.prefs.showWord && w ? `<i>${esc(w)}</i>` : ''}<button class="addf" data-addf="${i}" aria-label="Adicionar frase">+ frase</button></div>
@@ -138,6 +138,9 @@ function pageHTML(p, i) {
 // frases que o Josué acrescentou (destaques com ad:1)
 const pageAdds = (code, n) => Object.values(S.hl).filter(h => h.ad && !h.del && h.rep == null && h.book === code && h.page === n).sort((a, b) => a.t - b.t);
 function replMap(code, n) { const m = {}; for (const h of Object.values(S.hl)) if (h.ad && !h.del && h.rep != null && h.book === code && h.page === n && (!m[h.rep] || m[h.rep].t < h.t)) m[h.rep] = h; return m; }
+// frases que o Josué apagou do resumo (somem da tela e da voz; dá para restaurar em ⚙︎)
+const cutKey = (code, n, k) => code + '|' + n + '|' + k;
+const isCut = (code, n, k) => { const c = S.cut[cutKey(code, n, k)]; return !!(c && c.v); };
 function addPhrase(i) {
   const n = BOOK.pages[i][0];
   sheet(`<h3>Acrescentar frase · pág. ${n}</h3>
@@ -301,6 +304,7 @@ const pickVoice = () => voices.find(v => v.voiceURI === S.prefs.voice) || voices
 function chunkText(i, s) {
   const [n, w] = BOOK.pages[i];
   if (s === -1) return (S.prefs.readNum ? 'Page ' + String(n).toUpperCase() + '. ' : '') + (S.prefs.readWord && w ? w + '. ' : '');
+  if (s >= 0 && s < BOOK.sent[i].length && isCut(BOOK.code, n, s)) return '';
   { const r = replMap(BOOK.code, n)[s]; if (r) return r.text; }
   if (s >= BOOK.sent[i].length) { const ad = pageAdds(BOOK.code, n)[s - BOOK.sent[i].length]; return ad ? ad.text : ''; }
   return BOOK.sent[i][s];
@@ -413,6 +417,11 @@ AU.addEventListener('timeupdate', () => {
   const T = BOOK.audioT[BOOK.pages[CUR][0]]; if (!T) return;
   let k = 0; while (k + 1 < T.t.length && T.t[k + 1] <= AU.currentTime + 0.05) k++;
   const s = k - 1;
+  if (PLAY && s >= 0 && s < BOOK.sent[CUR].length && isCut(BOOK.code, BOOK.pages[CUR][0], s)) {
+    // pula a frase apagada: vai para o começo da próxima frase não apagada (ou para o fim da página)
+    let j = s + 1; while (j < BOOK.sent[CUR].length && isCut(BOOK.code, BOOK.pages[CUR][0], j)) j++;
+    const to = T.t[j + 1]; if (to != null) AU.currentTime = to; else if (AU.duration) AU.currentTime = AU.duration; return;
+  }
   if (PLAY && s >= 0) { const r = replMap(BOOK.code, BOOK.pages[CUR][0])[s]; if (r) { markSent.last = s; return doRepl(s, r); } }
   if (s !== markSent.last) { markSent.last = s; if (T.t.length - 1 === BOOK.sent[CUR].length) markSent(CUR, s); }
 });
@@ -522,10 +531,16 @@ document.addEventListener('selectionchange', () => {
   if (!tx || tx !== tx2) { SEL = null; $('#selbar').hidden = true; return; }
   const a = textOffset(tx, r.startContainer, r.startOffset), b = textOffset(tx, r.endContainer, r.endOffset);
   const i = +tx.parentElement.dataset.i;
-  SEL = {i, a, b, text: tx.textContent.slice(a, b)};
+  SEL = {i, a, b, text: tx.textContent.slice(a, b), ss: [...tx.querySelectorAll('s[data-s]:not(.cut):not(.rp)')].filter(el => r.intersectsNode(el)).map(el => +el.dataset.s)};
   $('#selbar').hidden = !SEL.text.trim();
 });
 $('#selbar').addEventListener('click', e => {
+  if (e.target.closest('#cutbtn') && SEL) {
+    const {i, ss} = SEL, n = BOOK.pages[i][0]; if (!ss.length) return toast('Selecione a frase que quer apagar.');
+    ss.forEach(k => { S.cut[cutKey(BOOK.code, n, k)] = {v: 1, t: now()}; });
+    save(); getSelection().removeAllRanges(); $('#selbar').hidden = true; repaint(i);
+    toast(ss.length > 1 ? ss.length + ' frases apagadas. Para trazer de volta: ⚙︎ › Frases apagadas.' : 'Frase apagada. Para trazer de volta: ⚙︎ › Frases apagadas.', 3500); return;
+  }
   const c = e.target.dataset.c; if (!c || !SEL) return;
   let {i, a, b, text} = SEL;
   while (text.startsWith(' ')) { text = text.slice(1); a++; } while (text.endsWith(' ')) { text = text.slice(0, -1); b--; }
@@ -682,8 +697,8 @@ async function showPhoto(code) {
   box.hidden = false; box.dataset.code = code;
   if (!pic) { box.className = 'empty'; box.innerHTML = '<button class="add" id="ph-add">＋ Foto para memorizar este livro</button>'; return; }
   const u1 = URL.createObjectURL(pic.orig), u2 = pic.draw ? URL.createObjectURL(pic.draw) : null; PURL = [u1, u2].filter(Boolean);
-  box.className = '';
-  box.innerHTML = `<img class="ph" src="${u1}" alt="">${u2 ? `<img class="ph" src="${u2}" alt="">` : ''}
+  box.className = ''; if (box.zoomReset) setTimeout(box.zoomReset);
+  box.innerHTML = `<div class="pz"><img class="ph" src="${u1}" alt="">${u2 ? `<img class="ph" src="${u2}" alt="">` : ''}</div>
     <div class="pbtn"><button id="ph-paint" aria-label="Pintar na foto">✎ Pintar</button><button id="ph-swap" aria-label="Trocar foto">Trocar</button></div>`;
 }
 function shrinkImage(file, max = 1600) {
@@ -696,13 +711,40 @@ function shrinkImage(file, max = 1600) {
     im.onerror = () => { URL.revokeObjectURL(u); rej(); }; im.src = u;
   });
 }
+// zoom com dois dedos (e arrastar) só dentro da foto; o texto não mexe. Dois toques voltam ao normal.
+function attachZoom(box, onTap) {
+  const P = new Map(); let z = {s: 1, x: 0, y: 0}, g = null, tap = null, lastTap = 0;
+  const inner = () => box.querySelector('.pz');
+  const apply = () => { const el = inner(); if (el) el.style.transform = `translate(${z.x}px,${z.y}px) scale(${z.s})`; };
+  box.zoomReset = () => { z = {s: 1, x: 0, y: 0}; apply(); };
+  const clamp = () => { z.s = Math.min(6, Math.max(1, z.s)); const w = box.clientWidth, h = box.clientHeight;
+    const mx = (z.s - 1) * w / 2, my = (z.s - 1) * h / 2; z.x = Math.min(mx, Math.max(-mx, z.x)); z.y = Math.min(my, Math.max(-my, z.y)); };
+  const st = () => { const v = [...P.values()]; if (v.length >= 2) { const [a, b] = v; g = {d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, z: Object.assign({}, z)}; }
+    else if (v.length === 1) g = {px: v[0].x, py: v[0].y, z: Object.assign({}, z)}; else g = null; };
+  box.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; box.setPointerCapture(e.pointerId); P.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    tap = P.size === 1 ? {x: e.clientX, y: e.clientY, t: now()} : null; st(); });
+  box.addEventListener('pointermove', e => { if (!P.has(e.pointerId)) return; P.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 8) tap = null;
+    const v = [...P.values()];
+    if (v.length >= 2 && g && g.d) { const [a, b] = v, d = Math.hypot(a.x - b.x, a.y - b.y), r = box.getBoundingClientRect();
+      const cx = (a.x + b.x) / 2 - r.left - r.width / 2, cy = (a.y + b.y) / 2 - r.top - r.height / 2, ox = g.cx - r.left - r.width / 2, oy = g.cy - r.top - r.height / 2;
+      const s = g.z.s * d / g.d, k = s / g.z.s; z = {s, x: cx - (ox - g.z.x) * k, y: cy - (oy - g.z.y) * k}; clamp(); apply(); }
+    else if (v.length === 1 && g && g.px != null && z.s > 1) { z.x = g.z.x + v[0].x - g.px; z.y = g.z.y + v[0].y - g.py; clamp(); apply(); } });
+  const up = e => { if (!P.has(e.pointerId)) return; P.delete(e.pointerId); st();
+    if (tap && !P.size && now() - tap.t < 350) { if (now() - lastTap < 320) { lastTap = 0; box.zoomReset(); clearTimeout(box.tapT); } else { lastTap = now(); const tt = e.target; box.tapT = setTimeout(() => onTap && onTap(tt), 330); } } tap = null; };
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+  box.addEventListener('wheel', e => { e.preventDefault(); z.s *= e.deltaY < 0 ? 1.1 : 0.9; clamp(); apply(); }, {passive: false});
+  ['gesturestart', 'gesturechange'].forEach(ev => box.addEventListener(ev, e => e.preventDefault()));
+}
 $('#photo').addEventListener('click', e => {
-  const t = e.target.closest('button, img'); if (!t) return;
+  const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'ph-add' || t.id === 'ph-swap') { $('#pfile').value = ''; $('#pfile').click(); }
   else if (t.id === 'ph-paint') openPaint();
-  else if (t.classList.contains('ph')) { const v = $('#pview'); v.innerHTML = [...$('#photo').querySelectorAll('img.ph')].map(i => `<img src="${i.src}" alt="">`).join(''); v.hidden = false; }
 });
-$('#pview').addEventListener('click', () => { $('#pview').hidden = true; $('#pview').innerHTML = ''; });
+attachZoom($('#photo'), t => { if (!t.closest('img.ph, .pz')) return; const v = $('#pview');
+  v.innerHTML = `<div class="pz">${[...$('#photo').querySelectorAll('img.ph')].map(i => `<img src="${i.src}" alt="">`).join('')}</div><button id="pv-x" aria-label="Fechar">✕</button>`; v.hidden = false; v.zoomReset(); });
+attachZoom($('#pview'), null);
+$('#pview').addEventListener('click', e => { if (e.target.id === 'pv-x') { $('#pview').hidden = true; $('#pview').innerHTML = ''; } });
 $('#pfile').addEventListener('change', async e => {
   const f = e.target.files[0], code = $('#photo').dataset.code; if (!f || !code) return;
   try { const r = await shrinkImage(f); await picPut(code, {orig: r.b, draw: null, w: r.w, h: r.h, t: now()}); await showPhoto(code); toast('Foto guardada neste aparelho.'); }
@@ -761,6 +803,8 @@ function settings() {
     <input type="text" id="s-logos" value="${esc(logosRes(BOOK))}" placeholder="ex.: iv-da" autocapitalize="off" autocomplete="off">
     <p class="note">Se o link da página abrir o livro errado, abra o livro no biblia.com e copie o trecho do endereço depois de /books/ (ex.: iv-da).</p>
     <label for="s-cat">Aba</label><select id="s-cat"><option value="egw">Ellen White</option><option value="teo">Teologia e outros</option></select>
+    ${(() => { const cl = Object.entries(S.cut).filter(([k, v]) => v.v && k.startsWith(BOOK.code + '|')).map(([k]) => { const [, n, j] = k.split('|'), i = BOOK.pages.findIndex(p => String(p[0]) === n); return i < 0 ? '' : `<p class="note cutl"><b>p. ${esc(n)}</b> ${esc(BOOK.sent[i][+j] || '')} <button class="btn" data-uncut="${esc(k)}">Restaurar</button></p>`; }).join('');
+      return cl ? '<label>Frases apagadas</label>' + cl : ''; })()}
     <div class="row"><button class="btn pri" data-hlplay="${esc(BOOK.code)}" id="s-hlp">▶ Ouvir só meus destaques deste livro</button></div>
     ${BOOK.audioT ? '<label>Voz gravada (Bella)</label><p class="note" id="s-aust">Verificando…</p><div class="row"><button class="btn pri" id="s-audl">Baixar áudio deste livro</button><button class="btn" id="s-aurm">Apagar áudio do aparelho</button></div>' : ''}
     ${S.ub[BOOK.code] ? '<div class="row"><button class="btn" id="s-delbk">Apagar este livro</button></div>' : ''}` : '';
@@ -823,6 +867,7 @@ function settings() {
     else if (t.id === 's-cpad') { const l = Object.values(S.hl).filter(h => h.ad && !h.del && !ADDIDX.has(h.id)).map(h => `${h.id}|${h.book}|${h.page}|${h.text}`).join('\n');
       if (!l) return toast('Todas as frases acrescentadas já têm a voz Bella.'); navigator.clipboard.writeText('FRASES PARA GRAVAR\n' + l).then(() => toast('Copiado. Cole na conversa para eu gravar com a Bella.'), () => toast('Não consegui copiar.')); }
     else if (t.id === 's-hlp') { closeSheet(); startHL(BOOK.code); }
+    else if (t.dataset.uncut) { S.cut[t.dataset.uncut] = {v: 0, t: now()}; save(); t.closest('p').remove(); const n = t.dataset.uncut.split('|')[1], i = BOOK.pages.findIndex(p => String(p[0]) === n); if (i >= 0) repaint(i); toast('Frase restaurada.'); }
     else if (t.id === 's-audl') downloadAudio();
     else if (t.id === 's-aurm') { await caches.delete('audio-' + BOOK.code); audioStatus(); toast('Áudio apagado do aparelho.'); }
     else if (t.id === 's-delbk') { if (t.dataset.ok) { const c = BOOK.code; S.ub[c] = {del: 1, t: now()}; save(); await ubDel(c); closeSheet(); showLibrary(); } else { t.dataset.ok = 1; t.textContent = 'Toque de novo para apagar'; } }
@@ -965,6 +1010,7 @@ async function syncNow(manual) {
     S.logos = mergeMap(S.logos, remote.logos, 't');
     const before = Object.assign({}, S.ub);
     S.ub = mergeMap(S.ub, remote.ub, 't');
+    S.cut = mergeMap(S.cut, remote.cut, 't');
     const files = {};
     // livros adicionados: baixa os que faltam, envia os novos
     for (const [code, v] of Object.entries(S.ub)) {
@@ -975,7 +1021,7 @@ async function syncNow(manual) {
       else if (local && (!has || (before[code] && remote.ub && remote.ub[code] && before[code].t > remote.ub[code].t))) files[fname] = {content: JSON.stringify(local)};
       else if (local && !has) files[fname] = {content: JSON.stringify(local)};
     }
-    const data = {hl: S.hl, pos: S.pos, cats: S.cats, logos: S.logos, ub: S.ub, v: 1};
+    const data = {hl: S.hl, pos: S.pos, cats: S.cats, logos: S.logos, ub: S.ub, cut: S.cut, v: 1};
     files['data.json'] = {content: JSON.stringify(data)};
     let r;
     if (gist) r = await ghf('/gists/' + gist.id, {method: 'PATCH', body: JSON.stringify({files})});
