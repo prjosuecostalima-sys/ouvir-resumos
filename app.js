@@ -614,13 +614,39 @@ async function supPlay(k0) {
   }
   if (g === GEN) { PLAY = false; SUPP = false; keepAwake(false); supBtn(); }
 }
+// escolher palavras soltas de um destaque (toque em cada uma); viram um item só, na ordem do texto
+function supWords(hid) {
+  const h = S.hl[hid]; if (!h) return;
+  const words = h.text.split(/\s+/).filter(Boolean);
+  const old = Object.values(S.sup).find(x => x.hid === hid && !x.del);
+  const sel = new Set(old && old.w ? old.w : []);
+  sheet(`<h3>Supra sumo · pág. ${esc(h.page)}</h3><p class="note">Toque nas palavras que quer. Elas vão juntas, na ordem do texto.</p>
+    <div class="wchips">${words.map((w, k) => `<button class="wc${sel.has(k) ? ' on' : ''}" data-wk="${k}">${esc(w)}</button>`).join(' ')}</div>
+    <p class="note" id="wprev"></p>
+    <div class="row"><button class="btn pri" id="wsave">Salvar no Supra sumo</button>${old ? '<button class="btn" id="wdel">Tirar do Supra sumo</button>' : ''}<button class="btn" data-close>Fechar</button></div>`);
+  const prev = () => { $('#wprev').textContent = [...sel].sort((a, b) => a - b).map(k => words[k]).join(' '); };
+  prev();
+  $('#sheetin').onclick = e => {
+    const t = e.target;
+    if ('close' in t.dataset) return closeSheet();
+    if (t.dataset.wk != null) { const k = +t.dataset.wk; sel.has(k) ? sel.delete(k) : sel.add(k); t.classList.toggle('on'); prev(); return; }
+    if (t.id === 'wdel' && old) { old.del = 1; old.u = now(); save(); closeSheet(); toast('Tirado do Supra sumo.'); return; }
+    if (t.id === 'wsave') {
+      if (!sel.size) return toast('Toque em pelo menos uma palavra.');
+      const w = [...sel].sort((a, b) => a - b), text = w.map(k => words[k]).join(' ').replace(/^[“"'(]+|[,;:.”"')]+$/g, '');
+      const id = old ? old.id : 's' + now().toString(36) + Math.random().toString(36).slice(2, 5);
+      S.sup[id] = {id, hid, w, book: h.book, title: h.title || h.book, page: h.page, text, t: old ? old.t : now(), u: now()};
+      save(); closeSheet(); toast('Foi para o Supra sumo: “' + text + '”');
+    }
+  };
+}
 function showHighlights() {
   const all = Object.values(S.hl).filter(h => !h.del).sort((a, b) => b.t - a.t);
   if (!all.length) { main.innerHTML = '<p class="empty">Nenhum destaque ainda. Dentro de um livro, segure o dedo sobre o texto, selecione e escolha uma cor.</p>'; return; }
   const by = {}; all.forEach(h => (by[h.book] = by[h.book] || []).push(h));
   main.innerHTML = `<div class="add" style="margin:4px 0 8px"><button class="btn pri" data-hlplay="">▶ Ouvir todos os meus destaques</button></div>` +
     Object.entries(by).map(([code, hs]) => `<div class="sec"><h2 class="hh"><span>${esc(hs[0].title || code)} · ${hs.length}</span><button class="pill" data-hlplay="${esc(code)}">▶ Ouvir</button></h2>` +
-    hs.map(h => `<div class="hl" data-go="${esc(h.book)}" data-pg="${h.page}" data-sb="${esc(h.book)}" data-sp="${esc(h.page)}">${paoHTML(h.page)}<small>Página ${esc(h.page)}</small><mark class="${esc(h.c)}">${esc(h.text)}</mark></div>`).join('') + '</div>').join('');
+    hs.map(h => `<div class="hl" data-go="${esc(h.book)}" data-pg="${h.page}" data-sb="${esc(h.book)}" data-sp="${esc(h.page)}">${paoHTML(h.page)}<small>Página ${esc(h.page)} <button class="supw" data-supw="${esc(h.id)}" aria-label="Escolher palavras para o Supra sumo">★ palavras</button></small><mark class="${esc(h.c)}">${esc(h.text)}</mark></div>`).join('') + '</div>').join('');
 }
 
 // ---------- ouvir só os destaques ----------
@@ -886,7 +912,7 @@ function settings() {
     <p class="note" id="s-off">Verificando…</p>
     <div class="row"><button class="btn" id="s-dl">Baixar todos os livros agora</button><button class="btn" id="s-copy">Copiar destaques (texto)</button><button class="btn" id="s-cpad">Copiar frases que acrescentei</button></div>
     <div class="row"><button class="btn" data-close>Fechar</button></div>
-    <div class="tiny"><span style="float:left">Versão 21</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
+    <div class="tiny"><span style="float:left">Versão 22</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
   if (BOOK) $('#s-cat').value = (S.cats[BOOK.code] && S.cats[BOOK.code].v) || (S.ub[BOOK.code] ? S.ub[BOOK.code].cat : BOOK.cat || 'egw');
   $('#s-sleep').value = sleepT ? sleepT.min : '0';
   offlineStatus(); audioStatus(); liveStatus();
@@ -1118,6 +1144,7 @@ main.addEventListener('click', e => {
   const bk = t.closest('.bk'); if (bk) return openBook(bk.dataset.code);
   if (t.id === 'addbk') return addBook();
   if (t.id === 'reidx') { loadIndex().then(() => showLibrary()); return; }
+  const sw = t.closest('[data-supw]'); if (sw) return supWords(sw.dataset.supw);
   const sx = t.closest('[data-supx]'); if (sx) { const h = S.sup[sx.dataset.supx]; if (h) { h.del = 1; h.u = now(); save(); showSupra(); toast('Tirado do Supra sumo.'); } return; }
   const sp = t.closest('[data-supk]'); if (sp) { if (getSelection().isCollapsed) supPlay(+sp.dataset.supk); return; }
   if (t.closest('#supall')) { if (SUPP) { stop(); SUPP = false; supBtn(); } else supPlay(0); return; }
