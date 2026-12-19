@@ -8,11 +8,11 @@ const SS = window.speechSynthesis;
 // ---------- estado salvo ----------
 const KEY = 'ouvir.v1';
 const DEF = {prefs:{voice:'',rate:1,readNum:true,readWord:false,showWord:true,wake:true,link:'biblia',engine:'iphone',pao:false},
-  pos:{}, cats:{}, logos:{}, hl:{}, ub:{}, cut:{}, gh:{token:'',gist:'',last:0}};
+  pos:{}, cats:{}, logos:{}, hl:{}, ub:{}, cut:{}, sup:{}, gh:{token:'',gist:'',last:0}};
 let S;
 try { S = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEY) || '{}')); }
 catch (e) { S = structuredClone(DEF); }
-S.prefs = Object.assign({}, DEF.prefs, S.prefs); S.cut = S.cut || {};
+S.prefs = Object.assign({}, DEF.prefs, S.prefs); S.cut = S.cut || {}; S.sup = S.sup || {};
 const save = (sync = true) => {
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
   if (sync) syncSoon();
@@ -82,6 +82,7 @@ function showLibrary() {
   BOOK = null; header(false);
   if (location.hash) history.replaceState(null, '', location.pathname);
   if (TAB === 'hl') return showHighlights();
+  if (TAB === 'sup') return showSupra();
   const list = allBooks().filter(b => b.cat === TAB);
   const recent = list.filter(b => S.pos[b.code]).sort((a, b) => S.pos[b.code].t - S.pos[a.code].t).slice(0, 3);
   const card = b => {
@@ -460,7 +461,7 @@ function play(fromSent) {
   setCur(CUR, false); keepAwake(true); updPlayer();
   speakStep();
 }
-function stop() { GEN++; PLAY = false; AU.pause(); if (SS) SS.cancel(); markSent(-1, -1); keepAwake(false); updPlayer(); }
+function stop() { SUPP = false; GEN++; PLAY = false; AU.pause(); if (SS) SS.cancel(); markSent(-1, -1); keepAwake(false); updPlayer(); }
 function stopIfLeaving(code) { if (PLAY && (!BOOK || BOOK.code !== code)) stop(); }
 function jump(d) {
   if (HLM) return hlGo(HLM.k + d);
@@ -535,7 +536,15 @@ function repaint(i) {
 let SEL = null;
 document.addEventListener('selectionchange', () => {
   const s = getSelection();
-  if (!BOOK || !s.rangeCount || s.isCollapsed) { SEL = null; $('#selbar').hidden = true; return; }
+  if (!s.rangeCount || s.isCollapsed) { SEL = null; $('#selbar').hidden = true; return; }
+  if (!BOOK) {
+    // fora do livro (aba Destaques ou "Ouvir destaques"): só dá para mandar para o Supra sumo
+    const r = s.getRangeAt(0), el = r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentElement : r.commonAncestorContainer;
+    const it = el.closest && el.closest('[data-sb]'); const text = s.toString().replace(/\s+/g, ' ').trim();
+    if (!it || !text) { SEL = null; $('#selbar').hidden = true; return; }
+    SEL = {sup: 1, book: it.dataset.sb, page: it.dataset.sp, text}; $('#selbar').classList.add('only'); $('#selbar').hidden = false; return;
+  }
+  $('#selbar').classList.remove('only');
   const r = s.getRangeAt(0);
   const tx = (r.startContainer.parentElement || r.startContainer).closest && (r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer).closest('.tx');
   const tx2 = (r.endContainer.nodeType === 3 ? r.endContainer.parentElement : r.endContainer).closest('.tx');
@@ -546,6 +555,13 @@ document.addEventListener('selectionchange', () => {
   $('#selbar').hidden = !SEL.text.trim();
 });
 $('#selbar').addEventListener('click', e => {
+  if (e.target.closest('#supbtn') && SEL) {
+    const book = SEL.sup ? SEL.book : BOOK.code, page = SEL.sup ? SEL.page : BOOK.pages[SEL.i][0], text = SEL.sup ? SEL.text : SEL.text.replace(/\s+/g, ' ').trim();
+    if (!text) return; const id = 's' + now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const b = allBooks().find(x => x.code === book);
+    S.sup[id] = {id, book, title: b ? b.title : book, page: isNaN(+page) ? page : +page, text, t: now(), u: now()};
+    save(); getSelection().removeAllRanges(); $('#selbar').hidden = true; toast('Foi para o Supra sumo: “' + (text.length > 40 ? text.slice(0, 40) + '…' : text) + '”'); return;
+  }
   if (e.target.closest('#cutbtn') && SEL) {
     const {i, ss} = SEL, n = BOOK.pages[i][0]; if (!ss.length) return toast('Selecione a frase que quer apagar.');
     ss.forEach(k => { S.cut[cutKey(BOOK.code, n, k)] = {v: 1, t: now()}; });
@@ -575,13 +591,36 @@ function refreshHL(h) {
   if (BOOK && BOOK.code === h.book) { const i = BOOK.pages.findIndex(p => p[0] === h.page); if (i >= 0) repaint(i); }
   else if (TAB === 'hl' && !BOOK) showHighlights();
 }
+// ---------- Supra sumo: poucas palavras escolhidas dos destaques ----------
+let SUPP = false;
+const supList = () => Object.values(S.sup).filter(h => !h.del).sort((a, b) => { const o = INDEX.findIndex(x => x.code === a.book) - INDEX.findIndex(x => x.code === b.book); return o || (parseInt(a.page) || 0) - (parseInt(b.page) || 0) || a.t - b.t; });
+function supBtn() { const b = $('#supall'); if (b) b.textContent = SUPP ? '■ Parar' : '▶ Ouvir o Supra sumo'; }
+function showSupra() {
+  const L = supList();
+  if (!L.length) { main.innerHTML = '<p class="empty">Nada aqui ainda. Na aba Destaques (ou dentro de um livro), segure o dedo, selecione poucas palavras e toque em ★ Supra.</p>'; return; }
+  main.innerHTML = `<div class="add" style="margin:4px 0 8px"><button class="btn pri" id="supall"></button></div>` +
+    L.map((h, k) => `<div class="hl sup" id="su${k}" data-supk="${k}">${paoHTML(h.page)}<small>Página ${esc(h.page)} · ${esc(h.title || h.book)} <button class="supx" data-supx="${esc(h.id)}" aria-label="Tirar">✕</button></small><b>${esc(h.text)}</b></div>`).join('');
+  supBtn();
+}
+async function supPlay(k0) {
+  stop(); const L = supList(); if (!L.length) return;
+  PLAY = true; SUPP = true; const g = GEN; supBtn(); keepAwake(true); unlockAU();
+  for (let k = k0; k < L.length; k++) {
+    if (g !== GEN || !PLAY) break;
+    document.querySelectorAll('.sup.now').forEach(e => e.classList.remove('now'));
+    const el = document.getElementById('su' + k); if (el) { el.classList.add('now'); el.scrollIntoView({block: 'center', behavior: 'smooth'}); }
+    const h = L[k]; await ttsOnce('Page ' + String(h.page).toUpperCase() + '. ' + h.text);
+    if (g !== GEN || !PLAY) break; await new Promise(r => setTimeout(r, 700));
+  }
+  if (g === GEN) { PLAY = false; SUPP = false; keepAwake(false); supBtn(); }
+}
 function showHighlights() {
   const all = Object.values(S.hl).filter(h => !h.del).sort((a, b) => b.t - a.t);
   if (!all.length) { main.innerHTML = '<p class="empty">Nenhum destaque ainda. Dentro de um livro, segure o dedo sobre o texto, selecione e escolha uma cor.</p>'; return; }
   const by = {}; all.forEach(h => (by[h.book] = by[h.book] || []).push(h));
   main.innerHTML = `<div class="add" style="margin:4px 0 8px"><button class="btn pri" data-hlplay="">▶ Ouvir todos os meus destaques</button></div>` +
     Object.entries(by).map(([code, hs]) => `<div class="sec"><h2 class="hh"><span>${esc(hs[0].title || code)} · ${hs.length}</span><button class="pill" data-hlplay="${esc(code)}">▶ Ouvir</button></h2>` +
-    hs.map(h => `<button class="hl" data-go="${esc(h.book)}" data-pg="${h.page}">${paoHTML(h.page)}<small>Página ${esc(h.page)}</small><mark class="${esc(h.c)}">${esc(h.text)}</mark></button>`).join('') + '</div>').join('');
+    hs.map(h => `<div class="hl" data-go="${esc(h.book)}" data-pg="${h.page}" data-sb="${esc(h.book)}" data-sp="${esc(h.page)}">${paoHTML(h.page)}<small>Página ${esc(h.page)}</small><mark class="${esc(h.c)}">${esc(h.text)}</mark></div>`).join('') + '</div>').join('');
 }
 
 // ---------- ouvir só os destaques ----------
@@ -620,7 +659,7 @@ async function startHL(code) {
   BOOK = null; HLM = {list, k: 0, code}; REP = false;
   $('#back').hidden = false; $('#tabs').hidden = true; $('#bookbar').hidden = true; showPhoto(null);
   $('#ttl').textContent = code ? 'Destaques · ' + list[0].b.title : 'Meus destaques';
-  main.innerHTML = list.map((it, k) => `<div class="pg" id="h${k}" data-hk="${k}">
+  main.innerHTML = list.map((it, k) => `<div class="pg" id="h${k}" data-hk="${k}" data-sb="${esc(it.b.code)}" data-sp="${esc(it.n)}">
     <div class="pn"><a href="${esc(logosFor(it.b, it.n) || '#')}" target="_blank" rel="noopener"${logosFor(it.b, it.n) ? '' : ' data-nolink="1"'}>${it.n}</a>${S.prefs.showWord && it.w ? `<i>${esc(it.w)}</i>` : ''}${paoHTML(it.n)}</div>
     <div class="tx">${code ? '' : `<small class="hb">${esc(it.b.title)}</small>`}<mark class="${esc(it.h.c)}">${esc(it.h.text)}</mark></div></div>`).join('');
   window.scrollTo(0, 0);
@@ -847,7 +886,7 @@ function settings() {
     <p class="note" id="s-off">Verificando…</p>
     <div class="row"><button class="btn" id="s-dl">Baixar todos os livros agora</button><button class="btn" id="s-copy">Copiar destaques (texto)</button><button class="btn" id="s-cpad">Copiar frases que acrescentei</button></div>
     <div class="row"><button class="btn" data-close>Fechar</button></div>
-    <div class="tiny"><span style="float:left">Versão 20</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
+    <div class="tiny"><span style="float:left">Versão 21</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
   if (BOOK) $('#s-cat').value = (S.cats[BOOK.code] && S.cats[BOOK.code].v) || (S.ub[BOOK.code] ? S.ub[BOOK.code].cat : BOOK.cat || 'egw');
   $('#s-sleep').value = sleepT ? sleepT.min : '0';
   offlineStatus(); audioStatus(); liveStatus();
@@ -1025,6 +1064,7 @@ async function syncNow(manual) {
     const before = Object.assign({}, S.ub);
     S.ub = mergeMap(S.ub, remote.ub, 't');
     S.cut = mergeMap(S.cut, remote.cut, 't');
+    S.sup = mergeMap(S.sup, remote.sup, 'u');
     const files = {};
     // livros adicionados: baixa os que faltam, envia os novos
     for (const [code, v] of Object.entries(S.ub)) {
@@ -1035,7 +1075,7 @@ async function syncNow(manual) {
       else if (local && (!has || (before[code] && remote.ub && remote.ub[code] && before[code].t > remote.ub[code].t))) files[fname] = {content: JSON.stringify(local)};
       else if (local && !has) files[fname] = {content: JSON.stringify(local)};
     }
-    const data = {hl: S.hl, pos: S.pos, cats: S.cats, logos: S.logos, ub: S.ub, cut: S.cut, v: 1};
+    const data = {hl: S.hl, pos: S.pos, cats: S.cats, logos: S.logos, ub: S.ub, cut: S.cut, sup: S.sup, v: 1};
     files['data.json'] = {content: JSON.stringify(data)};
     let r;
     if (gist) r = await ghf('/gists/' + gist.id, {method: 'PATCH', body: JSON.stringify({files})});
@@ -1078,7 +1118,10 @@ main.addEventListener('click', e => {
   const bk = t.closest('.bk'); if (bk) return openBook(bk.dataset.code);
   if (t.id === 'addbk') return addBook();
   if (t.id === 'reidx') { loadIndex().then(() => showLibrary()); return; }
-  const go = t.closest('[data-go]'); if (go) { return openBook(go.dataset.go, +go.dataset.pg, {flash: true}); }
+  const sx = t.closest('[data-supx]'); if (sx) { const h = S.sup[sx.dataset.supx]; if (h) { h.del = 1; h.u = now(); save(); showSupra(); toast('Tirado do Supra sumo.'); } return; }
+  const sp = t.closest('[data-supk]'); if (sp) { if (getSelection().isCollapsed) supPlay(+sp.dataset.supk); return; }
+  if (t.closest('#supall')) { if (SUPP) { stop(); SUPP = false; supBtn(); } else supPlay(0); return; }
+  const go = t.closest('[data-go]'); if (go) { if (!getSelection().isCollapsed) return; return openBook(go.dataset.go, +go.dataset.pg, {flash: true}); }
   const a = t.closest('.pn a'); if (a) { if (a.dataset.nolink) { e.preventDefault(); toast('Este livro ainda não tem o link do Logos. Toque em ⚙︎ e cole o código do livro no biblia.com.', 4000); return; } if (!navigator.onLine) { e.preventDefault(); toast('Sem internet: o link do Logos abre quando estiver online.'); } return; }
   const af = t.closest('[data-addf]'); if (af) return addPhrase(+af.dataset.addf);
   const hp = t.closest('[data-hlplay]'); if (hp) return startHL(hp.dataset.hlplay || null);

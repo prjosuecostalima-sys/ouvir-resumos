@@ -71,7 +71,7 @@ footer#player{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--
 .note{font-size:14px;color:var(--mut);margin:6px 0}
 .hl{display:block;width:100%;text-align:left;padding:10px 12px;margin:6px 0;background:var(--card);border:1px solid var(--line);border-radius:12px;font:16px/1.5 ui-serif,Georgia,serif}
 .hl small{display:block;font:13px system-ui;color:var(--mut);margin-bottom:3px}
-#toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(70px + env(safe-area-inset-top));z-index:30;background:#1d2330;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;text-align:center}
+#toast{pointer-events:none;position:fixed;left:50%;transform:translateX(-50%);top:calc(70px + env(safe-area-inset-top));z-index:30;background:#1d2330;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;text-align:center}
 .empty{color:var(--mut);text-align:center;padding:40px 10px}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 .bk small b.vz{font-weight:600;color:var(--acc)}
@@ -115,3 +115,8 @@ mark.ad{text-decoration:underline dotted;text-underline-offset:3px}
 .hl .paos{float:right;margin:0 0 4px 10px;width:44px;height:44px}
 .hl .pao.big{width:44px;height:44px}
 .hl .pao.sm{width:20px;height:20px}
+#selbar.only .sw,#selbar.only span,#selbar.only #cutbtn{display:none}
+.hl{-webkit-user-select:text;user-select:text;cursor:pointer}
+.sup b{display:block;font:600 19px/1.45 ui-serif,Georgia,serif}
+.sup.now{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.supx{float:right;color:var(--mut);font-size:14px;padding:0 4px}
