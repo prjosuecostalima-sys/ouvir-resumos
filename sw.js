@@ -1,6 +1,6 @@
-const SHELL = 'shell-v22';
+const SHELL = 'shell-v23';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'books/index.json'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
+self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, {cache:'reload'})))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('shell-') && k !== SHELL).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 // isola a página (COOP/COEP) para a Bella ao vivo poder usar vários núcleos do processador
 const iso = r => { if (!r || r.type === 'opaque' || !r.ok) return r; const h = new Headers(r.headers);
@@ -23,3 +23,4 @@ self.addEventListener('fetch', e => {
   e.respondWith(fetch(e.request).then(r => { if (r.ok) { const cl = r.clone(); caches.open(SHELL).then(c => c.put(e.request, cl)); } return iso(r); })
     .catch(() => caches.match(e.request, {ignoreSearch: true}).then(r => iso(r) || caches.match('index.html').then(iso))));
 });
+

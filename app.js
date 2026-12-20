@@ -79,7 +79,7 @@ function header(inBook) {
 function showLibrary() {
   if (HLM) { stop(); HLM = null; }
   stopIfLeaving();
-  BOOK = null; header(false);
+  BOOK = null; header(false); $('#player').hidden = true; $('#supdock').hidden = true; if (TAB !== 'sup') { SUP_INDEX=0; SUP_CURRENT=null; }
   if (location.hash) history.replaceState(null, '', location.pathname);
   if (TAB === 'hl') return showHighlights();
   if (TAB === 'sup') return showSupra();
@@ -114,7 +114,7 @@ async function openBook(code, pageN, opts = {}) {
   if (!b) return toast('Livro não encontrado.');
   stopIfLeaving(code);
   if (!BOOK || BOOK.code !== code) { REP = false; SI = -1; }
-  HLM = null;
+  HLM = null; $('#supdock').hidden = true;
   BOOK = b; BOOK.sent = b.pages.map(p => sentences(p[2]));
   BOOK.audioT = await loadTimings(code);
   AUI = -1;
@@ -144,7 +144,7 @@ function pageHTML(p, i) {
   const sent = BOOK.sent[i].map((s, k) => isCut(BOOK.code, n, k) ? `<s data-s="${k}" class="cut">${esc(s)}</s>` : rp[k] ? `<s data-s="${k}" class="rp">${esc(s)}</s><mark class="${esc(rp[k].c)} ad" data-id="${esc(rp[k].id)}">${esc(rp[k].text)}</mark>` : `<s data-s="${k}">${esc(s)}</s>`).join(' ');
   return `<div class="pg" id="p${i}" data-i="${i}">
     <div class="pn"><a href="${esc(logosUrl(BOOK.code, n) || '#')}" target="_blank" rel="noopener" data-n="${n}"${logosUrl(BOOK.code, n) ? '' : ' data-nolink="1"'}>${n}</a>
-    ${S.prefs.showWord && w ? `<i>${esc(w)}</i>` : ''}${paoHTML(n)}<button class="addf" data-addf="${i}" aria-label="Adicionar frase">+ frase</button></div>
+    ${S.prefs.showWord && w ? `<i>${esc(w)}</i>` : ''}${paoHTML(n)}<button class="supw page-sup" data-page-sup="${i}">★ Supra</button><button class="supw page-sup" data-original-sup="${i}">Original</button><button class="addf" data-addf="${i}" aria-label="Adicionar frase">+ frase</button></div>
     <div class="tx">${sent}${pageAdds(BOOK.code, n).map(h => ` <mark class="${esc(h.c)} ad" data-id="${esc(h.id)}">${esc(h.text)}</mark>`).join('')}</div></div>`;
 }
 // frases que o Josué acrescentou (destaques com ad:1)
@@ -444,7 +444,7 @@ function mediaMeta(n) {
 }
 if ('mediaSession' in navigator) {
   const ms = navigator.mediaSession, h = (a, f) => { try { ms.setActionHandler(a, f); } catch (e) {} };
-  h('play', () => { if (!PLAY) $('#play').click(); });
+  h('play', () => { if (!PLAY) { if (TAB === 'sup' && !BOOK) supPlay(SUP_INDEX); else $('#play').click(); } });
   h('pause', () => { if (PLAY) stop(); });
   h('nexttrack', () => jump(1));
   h('previoustrack', () => jump(-1));
@@ -461,7 +461,7 @@ function play(fromSent) {
   setCur(CUR, false); keepAwake(true); updPlayer();
   speakStep();
 }
-function stop() { SUPP = false; GEN++; PLAY = false; AU.pause(); if (SS) SS.cancel(); markSent(-1, -1); keepAwake(false); updPlayer(); }
+function stop() { SUPP = false; GEN++; PLAY = false; if (SUP_CANCEL) SUP_CANCEL(); AU.pause(); if (SS) SS.cancel(); markSent(-1, -1); document.querySelectorAll('.sup.now').forEach(el => el.classList.remove('now')); keepAwake(false); updPlayer(); supBtn(); }
 function stopIfLeaving(code) { if (PLAY && (!BOOK || BOOK.code !== code)) stop(); }
 function jump(d) {
   if (HLM) return hlGo(HLM.k + d);
@@ -478,7 +478,7 @@ async function keepAwake(on) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (wakeLock) wakeLock = null;
-  if (PLAY && !hasAudio() && !HLM) { keepAwake(true); if (!useLive() && SS && !SS.speaking) { GEN++; SS.cancel(); speakStep(); } }
+  if (PLAY && !SUPP && !hasAudio() && !HLM) { keepAwake(true); if (!useLive() && SS && !SS.speaking) { GEN++; SS.cancel(); speakStep(); } }
   syncSoon(500);
 });
 function updPlayer() {
@@ -542,7 +542,7 @@ document.addEventListener('selectionchange', () => {
     const r = s.getRangeAt(0), el = r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentElement : r.commonAncestorContainer;
     const it = el.closest && el.closest('[data-sb]'); const text = s.toString().replace(/\s+/g, ' ').trim();
     if (!it || !text) { SEL = null; $('#selbar').hidden = true; return; }
-    SEL = {sup: 1, book: it.dataset.sb, page: it.dataset.sp, text}; $('#selbar').classList.add('only'); $('#selbar').hidden = false; return;
+    SEL = {sup: 1, book: it.dataset.sb, page: it.dataset.sp, text, context: it.querySelector('mark')?.textContent || text}; $('#selbar').classList.add('only'); $('#selbar').hidden = false; return;
   }
   $('#selbar').classList.remove('only');
   const r = s.getRangeAt(0);
@@ -556,11 +556,12 @@ document.addEventListener('selectionchange', () => {
 });
 $('#selbar').addEventListener('click', e => {
   if (e.target.closest('#supbtn') && SEL) {
-    const book = SEL.sup ? SEL.book : BOOK.code, page = SEL.sup ? SEL.page : BOOK.pages[SEL.i][0], text = SEL.sup ? SEL.text : SEL.text.replace(/\s+/g, ' ').trim();
-    if (!text) return; const id = 's' + now().toString(36) + Math.random().toString(36).slice(2, 5);
-    const b = allBooks().find(x => x.code === book);
-    S.sup[id] = {id, book, title: b ? b.title : book, page: isNaN(+page) ? page : +page, text, t: now(), u: now()};
-    save(); getSelection().removeAllRanges(); $('#selbar').hidden = true; toast('Foi para o Supra sumo: “' + (text.length > 40 ? text.slice(0, 40) + '…' : text) + '”'); return;
+    const current = SEL, text = current.text.replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    getSelection().removeAllRanges(); $('#selbar').hidden = true;
+    if (!current.sup && BOOK) return pageSup(current.i, text);
+    const h = allBooks().find(x => x.code === current.book);
+    return supComposer({book: current.book, title: h ? h.title : current.book, page: current.page, source:'destaque'}, current.context || text, text);
   }
   if (e.target.closest('#cutbtn') && SEL) {
     const {i, ss} = SEL, n = BOOK.pages[i][0]; if (!ss.length) return toast('Selecione a frase que quer apagar.');
@@ -591,54 +592,150 @@ function refreshHL(h) {
   if (BOOK && BOOK.code === h.book) { const i = BOOK.pages.findIndex(p => p[0] === h.page); if (i >= 0) repaint(i); }
   else if (TAB === 'hl' && !BOOK) showHighlights();
 }
-// ---------- Supra sumo: poucas palavras escolhidas dos destaques ----------
-let SUPP = false;
-const supList = () => Object.values(S.sup).filter(h => !h.del).sort((a, b) => { const o = INDEX.findIndex(x => x.code === a.book) - INDEX.findIndex(x => x.code === b.book); return o || (parseInt(a.page) || 0) - (parseInt(b.page) || 0) || a.t - b.t; });
-function supBtn() { const b = $('#supall'); if (b) b.textContent = SUPP ? '■ Parar' : '▶ Ouvir o Supra sumo'; }
+// ---------- Supra sumo: seleção múltipla, player fixo e grupos por livro/página ----------
+let SUPP = false, SUP_INDEX = 0, SUP_CURRENT = null, SUP_CANCEL = null;
+const supPage = page => String(page).trim();
+const supKey = h => JSON.stringify([h.book, supPage(h.page)]);
+const supList = () => {
+  const order = new Map(allBooks().map((b, i) => [b.code, i]));
+  return Object.values(S.sup).filter(h => h && !h.del).sort((a, b) =>
+    (order.get(a.book) ?? 1e9) - (order.get(b.book) ?? 1e9) ||
+    String(a.book).localeCompare(String(b.book)) ||
+    supPage(a.page).localeCompare(supPage(b.page), undefined, {numeric: true}) ||
+    (a.t || 0) - (b.t || 0) || String(a.id).localeCompare(String(b.id)));
+};
+const supId = () => 's' + now().toString(36) + Math.random().toString(36).slice(2, 9);
+function supBtn() {
+  const dock = $('#supdock'), btn = $('#supall'); if (!dock || !btn) return;
+  const active = TAB === 'sup' && !BOOK && !HLM, L = supList(), h = SUP_CURRENT;
+  dock.hidden = !active || !L.length;
+  btn.textContent = SUPP ? '■ Parar' : '▶ Ouvir Supra sumo';
+  $('#supstatus').textContent = SUPP && h ? (h.title || h.book) + ' · pág. ' + h.page + ' · ' + (SUP_INDEX + 1) + '/' + L.length : L.length + (L.length === 1 ? ' item' : ' itens');
+  $('#supprev').disabled = !L.length || SUP_INDEX <= 0;
+  $('#supnext').disabled = !L.length || SUP_INDEX >= L.length - 1;
+}
 function showSupra() {
-  const L = supList();
-  if (!L.length) { main.innerHTML = '<p class="empty">Nada aqui ainda. Na aba Destaques (ou dentro de um livro), segure o dedo, selecione poucas palavras e toque em ★ Supra.</p>'; return; }
-  main.innerHTML = `<div class="add" style="margin:4px 0 8px"><button class="btn pri" id="supall"></button></div>` +
-    L.map((h, k) => `<div class="hl sup" id="su${k}" data-supk="${k}">${paoHTML(h.page)}<small>Página ${esc(h.page)} · ${esc(h.title || h.book)} <button class="supx" data-supx="${esc(h.id)}" aria-label="Tirar">✕</button></small><b>${esc(h.text)}</b></div>`).join('');
+  const L = supList(), groups = new Map(); SUP_INDEX=Math.max(0,Math.min(SUP_INDEX,L.length-1));
+  if (!L.length) { main.innerHTML = '<p class="empty">Nada aqui ainda. Em qualquer página do livro, toque em ★ Supra, escolha as palavras e salve.</p>'; supBtn(); return; }
+  L.forEach((h, k) => {
+    if (!groups.has(h.book)) groups.set(h.book, new Map());
+    const g = groups.get(h.book), p = supPage(h.page);
+    if (!g.has(p)) g.set(p, []); g.get(p).push([h, k]);
+  });
+  main.innerHTML = [...groups].map(([book, pages]) => {
+    const h0 = pages.values().next().value[0][0];
+    return '<section class="supbook"><h2 class="hh">' + esc(h0.title || book) + '</h2>' +
+      [...pages].map(([page, items]) => '<section class="suppage"><div class="suppage-head"><strong>Página ' + esc(page) + '</strong>' + paoHTML(page) +
+        (items.length > 1 ? '<button class="pill" data-supmerge="' + esc(items[0][0].id) + '">Unir itens</button>' : '') +
+        '<button class="pill" data-supgo="' + esc(items[0][0].id) + '">Abrir página</button></div>' +
+        items.map(([h,k]) => '<div class="hl sup' + (SUPP && SUP_CURRENT?.id === h.id ? ' now' : '') + '" id="su' + k + '" data-supk="' + k + '">' +
+          '<div class="sup-row"><small>' + (h.source === 'original' ? 'Original' : h.source === 'resumo' ? 'Resumo' : h.source === 'destaque' ? 'Destaque' : 'Supra sumo') + '</small><span class="sup-spacer"></span>' +
+          '<button class="pill" data-supedit="' + esc(h.id) + '" aria-label="Editar Supra sumo">Editar</button><button class="supx" data-supx="' + esc(h.id) + '" aria-label="Tirar">✕</button></div><b>' + esc(h.text) + '</b></div>').join('') + '</section>').join('') + '</section>';
+  }).join('');
   supBtn();
+}
+function supSpeech(text, g) {
+  const valid = () => g === GEN && PLAY && SUPP;
+  const native = () => new Promise(resolve => {
+    if (!SS || !valid()) return resolve();
+    const u = new SpeechSynthesisUtterance(text), v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+    u.rate = S.prefs.rate;
+    const done = () => { if (SUP_CANCEL === done) SUP_CANCEL = null; u.onend = u.onerror = null; resolve(); };
+    SUP_CANCEL = done; u.onend = u.onerror = done; SS.speak(u);
+  });
+  if (!useLive()) return native();
+  return liveGet(text).then(url => {
+    if (!valid()) return;
+    if (!url) return native();
+    return new Promise(resolve => {
+      const done = () => { AU.removeEventListener('ended', done); AU.removeEventListener('error', done); if (SUP_CANCEL === done) SUP_CANCEL = null; ADDP = false; resolve(); };
+      SUP_CANCEL = done; ADDP = true; HURL = null; AU.loop = false; AU.src = url; AU.playbackRate = S.prefs.rate; AU.preservesPitch = true; AUI = -1;
+      AU.addEventListener('ended', done); AU.addEventListener('error', done); AU.play().catch(done);
+    });
+  }).catch(() => valid() ? native() : undefined);
 }
 async function supPlay(k0) {
   stop(); const L = supList(); if (!L.length) return;
-  PLAY = true; SUPP = true; const g = GEN; supBtn(); keepAwake(true); unlockAU();
+  k0 = Math.max(0, Math.min(L.length - 1, Number(k0) || 0));
+  PLAY = true; SUPP = true; const g = GEN; keepAwake(true); unlockAU();
   for (let k = k0; k < L.length; k++) {
     if (g !== GEN || !PLAY) break;
+    SUP_INDEX = k; SUP_CURRENT = L[k]; supBtn();
     document.querySelectorAll('.sup.now').forEach(e => e.classList.remove('now'));
-    const el = document.getElementById('su' + k); if (el) { el.classList.add('now'); el.scrollIntoView({block: 'center', behavior: 'smooth'}); }
-    const h = L[k]; await ttsOnce('Page ' + String(h.page).toUpperCase() + '. ' + h.text);
+    const el = document.getElementById('su' + k); if (el) { el.classList.add('now'); el.scrollIntoView({block:'center', behavior:'smooth'}); }
+    const h = L[k]; await supSpeech('Page ' + String(h.page).toUpperCase() + '. ' + h.text, g);
     if (g !== GEN || !PLAY) break; await new Promise(r => setTimeout(r, 700));
   }
-  if (g === GEN) { PLAY = false; SUPP = false; keepAwake(false); supBtn(); }
+  if (g === GEN) { stop(); SUP_INDEX = 0; SUP_CURRENT = null; supBtn(); }
 }
-// escolher palavras soltas de um destaque (toque em cada uma); viram um item só, na ordem do texto
-function supWords(hid) {
-  const h = S.hl[hid]; if (!h) return;
-  const words = h.text.split(/\s+/).filter(Boolean);
-  const old = Object.values(S.sup).find(x => x.hid === hid && !x.del);
-  const sel = new Set(old && old.w ? old.w : []);
-  sheet(`<h3>Supra sumo · pág. ${esc(h.page)}</h3><p class="note">Toque nas palavras que quer. Elas vão juntas, na ordem do texto.</p>
-    <div class="wchips">${words.map((w, k) => `<button class="wc${sel.has(k) ? ' on' : ''}" data-wk="${k}">${esc(w)}</button>`).join(' ')}</div>
-    <p class="note" id="wprev"></p>
-    <div class="row"><button class="btn pri" id="wsave">Salvar no Supra sumo</button>${old ? '<button class="btn" id="wdel">Tirar do Supra sumo</button>' : ''}<button class="btn" data-close>Fechar</button></div>`);
-  const prev = () => { $('#wprev').textContent = [...sel].sort((a, b) => a - b).map(k => words[k]).join(' '); };
+function supSave(ctx, text, old, extra = {}) {
+  const id = old ? old.id : supId(), t = now();
+  S.sup[id] = Object.assign({}, old || {}, ctx, extra, {id, page: isNaN(+ctx.page) ? ctx.page : +ctx.page, text, t: old ? old.t : t, u:t});
+  save(); return id;
+}
+function supComposer(ctx, raw, initial = '') {
+  if (PLAY) stop();
+  const words = String(raw || '').trim().split(/\s+/).filter(Boolean), sel = new Set();
+  if (!words.length) return toast('Não há texto para selecionar.');
+  if (initial) {
+    const want = initial.trim().split(/\s+/), at = words.findIndex((_, k) => want.every((w, j) => words[k+j] === w));
+    if (at >= 0) want.forEach((_, j) => sel.add(at+j));
+  }
+  sheet('<h3>Supra sumo · pág. ' + esc(ctx.page) + '</h3><p class="note">Toque em qualquer palavra, mesmo distante das outras. A seleção só será salva quando você confirmar.</p>' +
+    '<div class="wchips sup-chips">' + words.map((w,k) => '<button class="wc' + (sel.has(k) ? ' on' : '') + '" aria-pressed="' + sel.has(k) + '" data-wk="' + k + '">' + esc(w) + '</button>').join(' ') + '</div>' +
+    '<div class="sup-compose-foot"><div id="wprev" aria-live="polite"></div><div class="row"><button class="btn pri" id="wsave">Salvar novo</button><button class="btn" id="wclear">Limpar</button><button class="btn" data-close>Fechar</button></div></div>');
+  const prev = () => { $('#wprev').textContent = [...sel].sort((a,b) => a-b).map(k => words[k]).join(' ') || 'Nenhuma palavra selecionada'; $('#wsave').disabled = !sel.size; };
   prev();
   $('#sheetin').onclick = e => {
-    const t = e.target;
+    const t = e.target.closest('button'); if (!t) return;
     if ('close' in t.dataset) return closeSheet();
-    if (t.dataset.wk != null) { const k = +t.dataset.wk; sel.has(k) ? sel.delete(k) : sel.add(k); t.classList.toggle('on'); prev(); return; }
-    if (t.id === 'wdel' && old) { old.del = 1; old.u = now(); save(); closeSheet(); toast('Tirado do Supra sumo.'); return; }
-    if (t.id === 'wsave') {
-      if (!sel.size) return toast('Toque em pelo menos uma palavra.');
-      const w = [...sel].sort((a, b) => a - b), text = w.map(k => words[k]).join(' ').replace(/^[“"'(]+|[,;:.”"')]+$/g, '');
-      const id = old ? old.id : 's' + now().toString(36) + Math.random().toString(36).slice(2, 5);
-      S.sup[id] = {id, hid, w, book: h.book, title: h.title || h.book, page: h.page, text, t: old ? old.t : now(), u: now()};
-      save(); closeSheet(); toast('Foi para o Supra sumo: “' + text + '”');
+    if (t.dataset.wk != null) { const k = +t.dataset.wk; sel.has(k) ? sel.delete(k) : sel.add(k); t.classList.toggle('on',sel.has(k)); t.setAttribute('aria-pressed', String(sel.has(k))); prev(); return; }
+    if (t.id === 'wclear') { sel.clear(); $('#sheetin').querySelectorAll('.wc.on').forEach(el => {el.classList.remove('on'); el.setAttribute('aria-pressed','false');}); prev(); return; }
+    if (t.id === 'wsave' && sel.size) {
+      const w = [...sel].sort((a,b) => a-b), text = w.map(k => words[k]).join(' ').trim();
+      supSave(ctx,text,null,{w}); closeSheet(); if (TAB === 'sup' && !BOOK) showSupra(); toast('Supra sumo salvo. Você pode criar outro da mesma página.');
     }
   };
+}
+function pageSup(i, initial = '') {
+  if (!BOOK || !BOOK.pages[i]) return;
+  const tx = document.querySelector('#p' + i + ' .tx');
+  const copy = tx?.cloneNode(true); copy?.querySelectorAll('.cut,.rp').forEach(e => e.remove());
+  const raw = copy ? copy.textContent : BOOK.pages[i][2];
+  supComposer({book:BOOK.code,title:BOOK.title,page:BOOK.pages[i][0],source:'resumo'},raw,initial);
+}
+function originalSup(ctx, url) {
+  if (PLAY) stop();
+  sheet('<h3>Texto original · pág. ' + esc(ctx.page) + '</h3><p class="note">Abra o original, copie o texto e cole abaixo. Só as palavras escolhidas serão guardadas.</p>' +
+    (url ? '<p><a class="btn" target="_blank" rel="noopener" href="' + esc(url) + '">Abrir texto original ↗</a></p>' : '') +
+    '<label for="sup-original-text">Texto da página</label><textarea id="sup-original-text" placeholder="Cole o texto original aqui"></textarea><div class="row"><button class="btn pri" id="sup-original-choose">Escolher palavras</button><button class="btn" data-close>Fechar</button></div>');
+  $('#sheetin').onclick = e => { const t=e.target; if ('close' in t.dataset) return closeSheet(); if (t.id === 'sup-original-choose') { const text=$('#sup-original-text').value.trim(); if (!text) return toast('Cole o texto da página.'); supComposer({...ctx,source:'original'},text); } };
+}
+function supWords(hid) {
+  const h = S.hl[hid]; if (!h || h.del) return;
+  supComposer({book:h.book,title:h.title || h.book,page:h.page,source:'destaque',hid},h.text);
+}
+function supEdit(id) {
+  const h = S.sup[id]; if (!h || h.del) return;
+  if (SUPP) stop();
+  sheet('<h3>Editar Supra sumo · pág. ' + esc(h.page) + '</h3><label for="sup-edit-text">Palavras</label><textarea id="sup-edit-text">' + esc(h.text) + '</textarea><div class="row"><button class="btn pri" id="sup-edit-save">Salvar alterações</button><button class="btn" data-close>Cancelar</button></div>');
+  $('#sheetin').onclick = e => { const t=e.target; if ('close' in t.dataset) return closeSheet(); if (t.id === 'sup-edit-save') { const text=$('#sup-edit-text').value.trim(); if (!text) return toast('Digite as palavras.'); supSave(h,text,h,{w:null}); closeSheet(); showSupra(); } };
+}
+function supMerge(id) {
+  const h=S.sup[id]; if (!h || h.del) return;
+  if (SUPP) stop();
+  const items=supList().filter(x => supKey(x)===supKey(h));
+  sheet('<h3>Unir itens · pág. ' + esc(h.page) + '</h3><p class="note">Marque apenas os itens que devem virar um só. Os outros continuarão separados.</p>' +
+    items.map(x => '<label class="sup-merge-line"><input type="checkbox" data-merge-id="' + esc(x.id) + '"> ' + esc(x.text) + '</label>').join('') +
+    '<label for="sup-merge-text">Resultado (editável)</label><textarea id="sup-merge-text"></textarea><div class="row"><button class="btn pri" id="sup-merge-save">Unir selecionados</button><button class="btn" data-close>Cancelar</button></div>');
+  const selected=()=>items.filter(x => [...$('#sheetin').querySelectorAll('[data-merge-id]:checked')].some(e=>e.dataset.mergeId===x.id));
+  $('#sheetin').onchange = e => { if (e.target.matches('[data-merge-id]')) $('#sup-merge-text').value=selected().map(x=>x.text).join(' '); };
+  $('#sheetin').onclick = e => { const t=e.target; if ('close' in t.dataset) return closeSheet(); if (t.id === 'sup-merge-save') {
+    const picked=selected(), text=$('#sup-merge-text').value.trim(); if (picked.length<2 || !text) return toast('Marque pelo menos dois itens.');
+    const first=picked[0], time=now(), newId=supId();
+    S.sup[newId]={id:newId,book:first.book,title:first.title,page:first.page,text,source:picked.every(x=>x.source===first.source)?first.source:'',t:first.t,u:time,mergedFrom:picked.map(x=>x.id)};
+    picked.forEach(x=>{x.del=1;x.u=time;}); save(); closeSheet(); showSupra(); toast('Itens unidos. Os demais foram preservados.');
+  } };
 }
 function showHighlights() {
   const all = Object.values(S.hl).filter(h => !h.del).sort((a, b) => b.t - a.t);
@@ -646,7 +743,7 @@ function showHighlights() {
   const by = {}; all.forEach(h => (by[h.book] = by[h.book] || []).push(h));
   main.innerHTML = `<div class="add" style="margin:4px 0 8px"><button class="btn pri" data-hlplay="">▶ Ouvir todos os meus destaques</button></div>` +
     Object.entries(by).map(([code, hs]) => `<div class="sec"><h2 class="hh"><span>${esc(hs[0].title || code)} · ${hs.length}</span><button class="pill" data-hlplay="${esc(code)}">▶ Ouvir</button></h2>` +
-    hs.map(h => `<div class="hl" data-go="${esc(h.book)}" data-pg="${h.page}" data-sb="${esc(h.book)}" data-sp="${esc(h.page)}">${paoHTML(h.page)}<small>Página ${esc(h.page)} <button class="supw" data-supw="${esc(h.id)}" aria-label="Escolher palavras para o Supra sumo">★ palavras</button></small><mark class="${esc(h.c)}">${esc(h.text)}</mark></div>`).join('') + '</div>').join('');
+    hs.map(h => `<div class="hl" data-go="${esc(h.book)}" data-pg="${h.page}" data-sb="${esc(h.book)}" data-sp="${esc(h.page)}">${paoHTML(h.page)}<small>Página ${esc(h.page)} <button class="supw" data-supw="${esc(h.id)}" aria-label="Escolher palavras para o Supra sumo">★ palavras</button><button class="supw" data-original-h="${esc(h.id)}">Original</button></small><mark class="${esc(h.c)}">${esc(h.text)}</mark></div>`).join('') + '</div>').join('');
 }
 
 // ---------- ouvir só os destaques ----------
@@ -686,7 +783,7 @@ async function startHL(code) {
   $('#back').hidden = false; $('#tabs').hidden = true; $('#bookbar').hidden = true; showPhoto(null);
   $('#ttl').textContent = code ? 'Destaques · ' + list[0].b.title : 'Meus destaques';
   main.innerHTML = list.map((it, k) => `<div class="pg" id="h${k}" data-hk="${k}" data-sb="${esc(it.b.code)}" data-sp="${esc(it.n)}">
-    <div class="pn"><a href="${esc(logosFor(it.b, it.n) || '#')}" target="_blank" rel="noopener"${logosFor(it.b, it.n) ? '' : ' data-nolink="1"'}>${it.n}</a>${S.prefs.showWord && it.w ? `<i>${esc(it.w)}</i>` : ''}${paoHTML(it.n)}</div>
+    <div class="pn"><a href="${esc(logosFor(it.b, it.n) || '#')}" target="_blank" rel="noopener"${logosFor(it.b, it.n) ? '' : ' data-nolink="1"'}>${it.n}</a>${S.prefs.showWord && it.w ? `<i>${esc(it.w)}</i>` : ''}${paoHTML(it.n)}<button class="supw" data-supw="${esc(it.h.id)}">★ Supra</button><button class="supw" data-original-h="${esc(it.h.id)}">Original</button></div>
     <div class="tx">${code ? '' : `<small class="hb">${esc(it.b.title)}</small>`}<mark class="${esc(it.h.c)}">${esc(it.h.text)}</mark></div></div>`).join('');
   window.scrollTo(0, 0);
   $('#player').hidden = false; updPlayer(); hlGo(0);
@@ -1109,7 +1206,7 @@ async function syncNow(manual) {
       r = await ghf('/gists', {method: 'POST', body: JSON.stringify({description: GDESC, public: false, files})}); }
     if (!r.ok) throw new Error(r.status === 401 || r.status === 403 || r.status === 404 ? 'A chave precisa da permissão “gist”.' : 'Erro ' + r.status);
     const g = await r.json(); S.gh.gist = g.id; S.gh.last = now(); save(false);
-    if (!BOOK) showLibrary(); else BOOK.pages.forEach((p, i) => repaint(i));
+    if (!BOOK) { if (!SUPP) showLibrary(); } else BOOK.pages.forEach((p, i) => repaint(i));
     return 'Sincronizado agora.';
   } catch (e) { if (manual) return 'Falhou: ' + e.message; return ''; }
   finally { syncing = false; }
@@ -1117,6 +1214,9 @@ async function syncNow(manual) {
 addEventListener('online', () => { syncSoon(1000); downloadAll(false); });
 
 // ---------- eventos ----------
+$('#supall').addEventListener('click', () => { if (SUPP) stop(); else supPlay(SUP_INDEX); });
+$('#supprev').addEventListener('click', () => supPlay(SUP_INDEX-1));
+$('#supnext').addEventListener('click', () => supPlay(SUP_INDEX+1));
 $('#tabs').addEventListener('click', e => { const t = e.target.dataset.tab; if (t) setTab(t); });
 $('#back').addEventListener('click', () => { if (HLM) { stop(); HLM = null; TAB = 'hl'; document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === 'hl')); }
   if (PLAY) stop(); history.pushState(null, '', location.pathname); showLibrary(); });
@@ -1144,10 +1244,15 @@ main.addEventListener('click', e => {
   const bk = t.closest('.bk'); if (bk) return openBook(bk.dataset.code);
   if (t.id === 'addbk') return addBook();
   if (t.id === 'reidx') { loadIndex().then(() => showLibrary()); return; }
+  const ps = t.closest('[data-page-sup]'); if (ps) return pageSup(+ps.dataset.pageSup);
+  const os = t.closest('[data-original-sup]'); if (os && BOOK) { const n=BOOK.pages[+os.dataset.originalSup][0]; return originalSup({book:BOOK.code,title:BOOK.title,page:n}, logosUrl(BOOK.code,n)); }
+  const oh=t.closest('[data-original-h]'); if (oh) { const h=S.hl[oh.dataset.originalH]; if (h) return originalSup({book:h.book,title:h.title || h.book,page:h.page},logosUrl(h.book,h.page)); }
+  const sm=t.closest('[data-supmerge]'); if (sm) return supMerge(sm.dataset.supmerge);
+  const se=t.closest('[data-supedit]'); if (se) return supEdit(se.dataset.supedit);
+  const sg=t.closest('[data-supgo]'); if (sg) { const h=S.sup[sg.dataset.supgo]; if (h) return openBook(h.book,h.page,{flash:true}); }
   const sw = t.closest('[data-supw]'); if (sw) return supWords(sw.dataset.supw);
-  const sx = t.closest('[data-supx]'); if (sx) { const h = S.sup[sx.dataset.supx]; if (h) { h.del = 1; h.u = now(); save(); showSupra(); toast('Tirado do Supra sumo.'); } return; }
+  const sx = t.closest('[data-supx]'); if (sx) { const h = S.sup[sx.dataset.supx]; if (h) { if (SUPP) stop(); h.del = 1; h.u = now(); save(); showSupra(); toast('Tirado do Supra sumo.'); } return; }
   const sp = t.closest('[data-supk]'); if (sp) { if (getSelection().isCollapsed) supPlay(+sp.dataset.supk); return; }
-  if (t.closest('#supall')) { if (SUPP) { stop(); SUPP = false; supBtn(); } else supPlay(0); return; }
   const go = t.closest('[data-go]'); if (go) { if (!getSelection().isCollapsed) return; return openBook(go.dataset.go, +go.dataset.pg, {flash: true}); }
   const a = t.closest('.pn a'); if (a) { if (a.dataset.nolink) { e.preventDefault(); toast('Este livro ainda não tem o link do Logos. Toque em ⚙︎ e cole o código do livro no biblia.com.', 4000); return; } if (!navigator.onLine) { e.preventDefault(); toast('Sem internet: o link do Logos abre quando estiver online.'); } return; }
   const af = t.closest('[data-addf]'); if (af) return addPhrase(+af.dataset.addf);
@@ -1189,3 +1294,4 @@ try { new ResizeObserver(() => document.documentElement.style.setProperty('--top
   }
 })();
 }
+

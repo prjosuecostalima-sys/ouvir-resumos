@@ -125,3 +125,28 @@ mark.ad{text-decoration:underline dotted;text-underline-offset:3px}
 .wc{padding:2px 6px;border-radius:8px;border:1px solid var(--line);background:var(--card);margin:2px 0}
 .wc.on{background:var(--gold);border-color:var(--gold);color:#1b3a6b;font-weight:700}
 #wprev{font:600 17px ui-serif,Georgia,serif;color:var(--ink);min-height:1.4em}
+
+
+/* Supra sumo — controles persistentes e seleção de palavras */
+#supdock{position:fixed;bottom:0;left:0;right:0;z-index:7;background:var(--card);border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -4px 20px #0002}
+#supstatus{max-width:760px;margin:auto;text-align:center;font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.supdock-controls{display:flex;align-items:center;justify-content:center;gap:10px;max-width:760px;margin:auto}
+#supall{min-height:44px;flex:1;max-width:320px}
+button:disabled{opacity:.45;cursor:default}
+.supbook{margin-bottom:24px}.supbook .hh{margin:12px 0 8px;font-size:19px}.suppage{margin:10px 0 16px}
+.suppage-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px}.suppage-head strong{margin-right:auto;font-size:15px}
+.suppage-head .pill,.sup-row .pill{font-size:13px;min-height:30px;padding:3px 8px}
+.sup-row{display:flex;align-items:center;gap:6px}.sup-spacer{flex:1}.sup-row small{margin:0}
+.sup .supx{float:none;min-width:34px;min-height:34px}
+.page-sup{float:none;white-space:nowrap;font-size:12px;min-height:30px}
+.pn{flex-wrap:wrap}
+.sup-chips{line-height:2.3;margin:8px 0}
+.sup-chips .wc{min-height:42px;touch-action:manipulation}
+.sup-compose-foot{position:sticky;bottom:0;background:var(--bg);padding:10px 0;box-shadow:0 -3px 8px var(--bg)}
+#wprev{font-weight:600;min-height:30px;overflow-wrap:anywhere}
+#sup-original-text,#sup-edit-text,#sup-merge-text{font:16px/1.5 system-ui,sans-serif;min-height:110px}
+.sup-merge-line{display:flex!important;align-items:flex-start;gap:8px;font-weight:400!important;padding:8px;border:1px solid var(--line);border-radius:8px}
+.sup-merge-line input{flex:none;width:20px;height:20px}
+.pn .supw{float:none;display:block;width:100%;padding:3px 1px;margin-top:5px;font-size:11px;min-height:32px}
+.suppage-head .paos{width:40px;height:40px;margin:0}.suppage-head .pao.big{width:40px;height:40px}
+.suppage-head .pao.sm{width:20px;height:20px}
