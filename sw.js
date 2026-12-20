@@ -1,26 +1,29 @@
-const SHELL = 'shell-v23';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'books/index.json'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, {cache:'reload'})))).then(() => self.skipWaiting())); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('shell-') && k !== SHELL).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
-// isola a página (COOP/COEP) para a Bella ao vivo poder usar vários núcleos do processador
-const iso = r => { if (!r || r.type === 'opaque' || !r.ok) return r; const h = new Headers(r.headers);
-  h.set('Cross-Origin-Opener-Policy', 'same-origin'); h.set('Cross-Origin-Embedder-Policy', 'require-corp'); h.set('Cross-Origin-Resource-Policy', 'same-origin');
-  return new Response(r.body, {status: r.status, statusText: r.statusText, headers: h}); };
-self.addEventListener('fetch', e => {
-  const u = new URL(e.request.url);
-  if (e.request.method === 'GET' && u.hostname === 'cdn.jsdelivr.net') {
-    // motor da voz Bella ao vivo: guardado para usar sem internet
-    e.respondWith(caches.open('tts-lib').then(async c => (await c.match(e.request)) || fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })));
-    return;
+const SHELL = 'shell-v24';
+const FILES = ['./','index.html','style.css','app.js','manifest.webmanifest','icons/apple-touch-icon.png','icons/icon-192.png','icons/icon-512.png','books/index.json','offline-audio.json'];
+const root = new URL(self.registration.scope);
+self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(SHELL);await c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})));await self.skipWaiting();})()));
+self.addEventListener('activate',e=>e.waitUntil((async()=>{await self.clients.claim();})()));
+const iso = r => { if(!r || r.type==='opaque' || !r.ok)return r; const h=new Headers(r.headers);
+  h.set('Cross-Origin-Opener-Policy','same-origin');h.set('Cross-Origin-Embedder-Policy','require-corp');h.set('Cross-Origin-Resource-Policy','same-origin');
+  return new Response(r.body,{status:r.status,statusText:r.statusText,headers:h}); };
+self.addEventListener('fetch',e=>{
+  const q=e.request,u=new URL(q.url);if(q.method!=='GET'||q.headers.get('X-Offline-Download'))return;
+  if(u.hostname==='cdn.jsdelivr.net'){
+    e.respondWith((async()=>{const c=await caches.open('tts-lib');const hit=await c.match(q);if(hit)return hit;const r=await fetch(q);if(r.ok)try{await c.put(q,r.clone());}catch{}return r;})());return;
   }
-  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.includes('/audio/')) return;
-  if (/\/books\/[^/]+\.json$/.test(u.pathname) && u.search.startsWith('?v=')) {
-    // livros: guardados para sempre (a versão muda no endereço)
-    e.respondWith(caches.open('books').then(async c => (await c.match(e.request)) || fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })));
-    return;
-  }
-  // app e índice: rede primeiro, cópia guardada quando offline
-  e.respondWith(fetch(e.request).then(r => { if (r.ok) { const cl = r.clone(); caches.open(SHELL).then(c => c.put(e.request, cl)); } return iso(r); })
-    .catch(() => caches.match(e.request, {ignoreSearch: true}).then(r => iso(r) || caches.match('index.html').then(iso))));
+  if(u.origin!==root.origin||!u.pathname.startsWith(root.pathname)||u.pathname.includes('/audio/'))return;
+  const path=u.pathname.slice(root.pathname.length);
+  e.respondWith((async()=>{
+    const shell=await caches.open(SHELL);
+    if(/^books\/[^/]+\.json$/.test(path)&&u.search.startsWith('?v=')){
+      const c=await caches.open('books'),hit=await c.match(q);if(hit)return hit;
+      try{const r=await fetch(q);if(r.ok)try{await c.put(q,r.clone());}catch{}return r;}catch{return Response.error();}
+    }
+    if(q.mode==='navigate'){
+      try{const r=await fetch(q,{cache:'no-cache'});if(r.ok)return iso(r);}catch{}
+      return iso(await shell.match('index.html'))||Response.error();
+    }
+    try{const r=await fetch(q,{cache:'no-cache'});if(r.ok){try{await shell.put(q,r.clone());}catch{}return iso(r);}}catch{}
+    return iso(await shell.match(q)||await shell.match(q,{ignoreSearch:true})||await(await caches.open('shell-v23')).match(q,{ignoreSearch:true}))||Response.error();
+  })());
 });
-

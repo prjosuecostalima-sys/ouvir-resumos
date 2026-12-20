@@ -36,7 +36,12 @@ const picPut = (code, v) => dbDo('readwrite', st => st.put(v, code), 'pics');
 const picDel = code => dbDo('readwrite', st => st.delete(code), 'pics');
 
 // ---------- dados ----------
-let INDEX = [];          // livros embutidos
+let INDEX = [];
+let OFFLINE_AUDIO = null;
+async function audioManifest() {
+  if (!OFFLINE_AUDIO) { const r = await fetch('offline-audio.json'); if (!r.ok) throw Error('Lista de áudios indisponível'); OFFLINE_AUDIO = await r.json(); }
+  return OFFLINE_AUDIO;
+}          // livros embutidos
 let BOOK = null;         // livro aberto
 let TAB = 'egw';
 const allBooks = () => {
@@ -47,6 +52,7 @@ const allBooks = () => {
 async function loadIndex() {
   try { const r = await fetch('books/index.json', {cache: 'no-cache'}); if (!r.ok) throw 0; INDEX = await r.json(); }
   catch (e) { try { const r = await caches.match('books/index.json', {ignoreSearch: true}); INDEX = r ? await r.json() : []; } catch (e2) { INDEX = []; } }
+  try { const m = await audioManifest(); INDEX = INDEX.map(b => !b.a && m.timing[b.code] ? {...b, a:m.timing[b.code]} : b); } catch(e) {}
 }
 async function loadBook(code) {
   if (S.ub[code]) return await ubGet(code);
@@ -311,7 +317,7 @@ function loadVoices() {
   if (cur) { const up = voices.find(v => v.name === cur.name && v.lang === cur.lang && vq(v) > vq(cur)); if (up) { S.prefs.voice = up.voiceURI; save(false); } }
 }
 if (SS) { loadVoices(); SS.addEventListener && SS.addEventListener('voiceschanged', loadVoices); }
-const pickVoice = () => voices.find(v => v.voiceURI === S.prefs.voice) || voices[0] || null;
+const pickVoice = () => { const list = navigator.onLine ? voices : voices.filter(v => v.localService); return list.find(v => v.voiceURI === S.prefs.voice) || list[0] || null; };
 
 function chunkText(i, s) {
   const [n, w] = BOOK.pages[i];
@@ -358,7 +364,7 @@ function advance(g) {
     if (REP) SI = -1;
     else if (CUR + 1 < BOOK.pages.length) { setCur(CUR + 1, false); SI = -1; }
     else { stop(); toast('Fim do livro.'); return; }
-    setTimeout(() => g === GEN && speakStep(), REP ? 900 : 350);
+    setTimeout(() => { if (g === GEN) { if (hasAudio() && !REP) play(-1); else speakStep(); } }, REP ? 900 : 350);
     return;
   }
   speakStep();
@@ -367,7 +373,7 @@ function advance(g) {
 const AU = new Audio(); AU.preload = 'auto';
 let AUI = -1, curURL = null, PRE = null;
 const abase = code => ((INDEX.find(b => b.code === code) || {}).ab || 'audio/');
-const hasAudio = () => !!(BOOK && BOOK.audioT);
+const hasAudio = () => !!(BOOK && BOOK.audioT && BOOK.pages[CUR] && BOOK.audioT[BOOK.pages[CUR][0]]);
 async function audioBlob(code, n) {
   const url = `${abase(code)}${code}/${n}.mp3`;
   try {
@@ -380,7 +386,7 @@ async function audioBlob(code, n) {
   }
 }
 function prefetch(i) {
-  if (!hasAudio() || i >= BOOK.pages.length) return;
+  if (!BOOK || !BOOK.audioT || i >= BOOK.pages.length) return;
   const n = BOOK.pages[i][0]; if (!BOOK.audioT[n]) return;
   PRE = {code: BOOK.code, i, p: audioBlob(BOOK.code, n)};
 }
@@ -391,8 +397,7 @@ async function auPlay(i, k) {
   PRE = null;
   if (g !== GEN || !PLAY) { if (url) URL.revokeObjectURL(url); return; }
   if (!url) {
-    if (!BOOK.audioT[n] && !REP && i + 1 < BOOK.pages.length) { setCur(i + 1, false); return auPlay(i + 1, -1); }
-    stop(); toast(navigator.onLine ? 'Sem áudio para esta página.' : 'Sem internet e o áudio desta página ainda não foi baixado.'); return;
+    toast('Gravação indisponível; usando a voz do aparelho.'); return playNative(k);
   }
   if (curURL) URL.revokeObjectURL(curURL); curURL = url; AUI = i;
   AU.src = url; AU.loop = false; AU.playbackRate = S.prefs.rate; AU.preservesPitch = true;
@@ -412,7 +417,7 @@ async function pageEnd() {
   if (adds.length && !(await playAdds(adds, false, 0, g))) return;
   if (g !== GEN || !PLAY) return;
   if (REP) return auPlay(CUR, -1);
-  if (CUR + 1 < BOOK.pages.length) { setCur(CUR + 1, false); auPlay(CUR, -1); } else { stop(); toast('Fim do livro.'); }
+  if (CUR + 1 < BOOK.pages.length) { setCur(CUR + 1, false); play(-1); } else { stop(); toast('Fim do livro.'); }
 }
 let REPL = false;
 async function doRepl(s, h) {
@@ -452,9 +457,14 @@ if ('mediaSession' in navigator) {
 
 function play(fromSent) {
   if (hasAudio()) {
+    if (SS) SS.cancel(); AU.pause();
     PLAY = true; SI = fromSent != null ? fromSent : -1; setCur(CUR, false); updPlayer();
     return auPlay(CUR, SI);
   }
+  return playNative(fromSent);
+}
+function playNative(fromSent) {
+  AU.pause(); AUI = -1;
   if (!SS && !useLive()) return toast('Este navegador não tem voz.');
   unlockAU(); GEN++; if (SS) SS.cancel(); PLAY = true;
   SI = fromSent != null ? fromSent : -1;
@@ -1006,13 +1016,14 @@ function settings() {
     <input type="password" id="s-tok" value="${esc(S.gh.token)}" autocomplete="off" autocapitalize="off">
     <div class="row"><button class="btn pri" id="s-sync">Sincronizar agora</button><span class="note" id="s-ss">${S.gh.last ? 'Última: ' + new Date(S.gh.last).toLocaleString('pt-BR') : 'Ainda não sincronizado'}</span></div>
     <h3 style="margin-top:26px">Uso sem internet</h3>
-    <p class="note" id="s-off">Verificando…</p>
+    <p class="note" id="s-off" role="status" aria-live="polite">Verificando…</p>
+    <p class="note" id="s-offaudio" role="status" aria-live="polite">Verificando gravações…</p><div class="row"><button class="btn pri" id="s-allau">Baixar todos os áudios gravados</button><button class="btn" id="s-stopau" hidden>Parar</button></div><p class="note">Para páginas sem gravação, instale e teste a voz inglesa do iPhone. A sincronização e links externos precisam de internet. Mantenha o aplicativo aberto ao baixar pelo Wi-Fi.</p>
     <div class="row"><button class="btn" id="s-dl">Baixar todos os livros agora</button><button class="btn" id="s-copy">Copiar destaques (texto)</button><button class="btn" id="s-cpad">Copiar frases que acrescentei</button></div>
     <div class="row"><button class="btn" data-close>Fechar</button></div>
-    <div class="tiny"><span style="float:left">Versão 22</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
+    <div class="tiny"><span style="float:left">Versão 24</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
   if (BOOK) $('#s-cat').value = (S.cats[BOOK.code] && S.cats[BOOK.code].v) || (S.ub[BOOK.code] ? S.ub[BOOK.code].cat : BOOK.cat || 'egw');
   $('#s-sleep').value = sleepT ? sleepT.min : '0';
-  offlineStatus(); audioStatus(); liveStatus();
+  offlineStatus(); audioStatus(); liveStatus(); allAudioStatus();
   $('#sheetin').onchange = e => {
     const t = e.target, id = t.id;
     if (id === 's-voice') S.prefs.voice = t.value;
@@ -1038,6 +1049,8 @@ function settings() {
     else if (t.id === 's-test') { if (!SS) return; SS.cancel(); const u = new SpeechSynthesisUtterance('Page nineteen. He was the Word of God, God’s thought made audible.'); const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } u.rate = S.prefs.rate; SS.speak(u); }
     else if (t.id === 's-sync') { S.gh.token = $('#s-tok').value.trim(); save(false); $('#s-ss').textContent = 'Sincronizando…'; $('#s-ss').textContent = await syncNow(true); }
     else if (t.id === 's-dl') downloadAll(true);
+    else if (t.id === 's-allau') downloadAllAudio();
+    else if (t.id === 's-stopau') audioPackStop = true;
     else if (t.id === 's-copy') copyHL();
     else if (t.id === 's-cpad') { const l = Object.values(S.hl).filter(h => h.ad && !h.del && !ADDIDX.has(h.id)).map(h => `${h.id}|${h.book}|${h.page}|${h.text}`).join('\n');
       if (!l) return toast('Todas as frases acrescentadas já têm a voz Bella.'); navigator.clipboard.writeText('FRASES PARA GRAVAR\n' + l).then(() => toast('Copiado. Cole na conversa para eu gravar com a Bella.'), () => toast('Não consegui copiar.')); }
@@ -1142,21 +1155,72 @@ async function downloadAudio() {
 async function offlineStatus() {
   const el = $('#s-off'); if (!el) return;
   if (!('caches' in window)) { el.textContent = 'Este navegador não guarda arquivos offline.'; return; }
-  let ok = 0; const c = await caches.open('books');
-  for (const b of INDEX) if (await c.match('books/' + b.code + '.json?v=' + b.v)) ok++;
-  el.textContent = `${ok} de ${INDEX.length} livros guardados no aparelho.` + (ok === INDEX.length ? ' Tudo pronto para ouvir sem internet.' : '');
+  try {
+    let ok = 0; const c = await caches.open('books');
+    for (const b of INDEX) if (await c.match('books/' + b.code + '.json?v=' + b.v)) ok++;
+    el.textContent = INDEX.length ? `${ok} de ${INDEX.length} livros guardados no aparelho.` + (ok === INDEX.length ? ' Textos prontos para ler sem internet.' : '') : 'Índice de livros indisponível; conecte à internet.';
+    if (!navigator.serviceWorker?.controller) el.textContent += ' Reabra o aplicativo conectado para ativar o modo offline.';
+  } catch(e) { el.textContent = 'Não consegui verificar os livros.'; }
 }
 let dl = false;
 async function downloadAll(manual) {
-  if (dl || !('caches' in window) || !navigator.onLine) { if (manual && !navigator.onLine) toast('Sem internet agora.'); return; }
-  dl = true; const c = await caches.open('books'); let n = 0;
-  for (const b of INDEX) {
-    const u = 'books/' + b.code + '.json?v=' + b.v;
-    if (!(await c.match(u))) { try { await c.add(u); n++; if (manual) toast(`Baixando… ${b.code}`, 900); } catch (e) {} }
-  }
-  // remove versões antigas
-  if (INDEX.length) for (const r of await c.keys()) { const m = r.url.match(/books\/(\w+)\.json\?v=(\w*)/); if (m && !INDEX.some(b => b.code === m[1] && b.v === m[2])) c.delete(r); }
-  dl = false; if (manual) { toast(n ? `${n} livros baixados.` : 'Todos os livros já estão no aparelho.'); offlineStatus(); }
+  if (dl || !('caches' in window) || !navigator.onLine) { if (manual && !navigator.onLine) toast('Sem internet agora.'); if(manual && dl) toast('Download de livros já em andamento.'); return; }
+  dl = true; let n = 0, fail = 0;
+  try {
+    if(manual && navigator.storage?.persist) await navigator.storage.persist().catch(()=>false);
+    const c = await caches.open('books');
+    for (const b of INDEX) {
+      const u = 'books/' + b.code + '.json?v=' + b.v;
+      if (!(await c.match(u))) {
+        try { const r = await fetch(u,{cache:'reload',headers:{'X-Offline-Download':'1'}}); if(!r.ok || !/json/i.test(r.headers.get('Content-Type')||'')) throw Error('HTTP '+r.status); await c.put(u,r); n++; } catch(e) { fail++; }
+      }
+      if(manual && $('#s-off')) $('#s-off').textContent = 'Baixando livros… ' + b.code;
+    }
+  } catch(e) { fail++; }
+  finally { dl = false; if (manual) toast(fail ? fail + ' falha(s); toque novamente para retomar.' : INDEX.length ? n ? n+' livros baixados.' : 'Todos os livros já estão no aparelho.' : 'Índice indisponível.'); await offlineStatus(); }
+}
+let audioPackBusy = false, audioPackStop = false, audioPackMessage = '';
+function audioPackUI() {
+  const s=$('#s-offaudio'), b=$('#s-allau'), p=$('#s-stopau');
+  if(s) s.textContent=audioPackMessage;
+  if(b) b.disabled=audioPackBusy;
+  if(p) p.hidden=!audioPackBusy;
+}
+async function allAudioStatus() {
+  if(audioPackBusy){audioPackUI();return;}
+  try{
+    const m=await audioManifest(), groups=new Map(); let ok=0;
+    for(const f of m.files){if(!groups.has(f.cache)) groups.set(f.cache,new Set((await (await caches.open(f.cache)).keys()).map(r=>r.url)));if(groups.get(f.cache).has(new URL(f.url,document.baseURI).href))ok++;}
+    audioPackMessage=ok+' de '+m.files.length+' arquivos de gravação guardados ('+Math.ceil(m.bytes/1e6)+' MB no total). '+(ok===m.files.length?'Gravações disponíveis offline.':'Baixe ou retome com Wi-Fi.');
+  }catch(e){audioPackMessage='Não consegui verificar as gravações: '+e.message;}
+  audioPackUI();
+}
+async function downloadAllAudio(){
+  if(audioPackBusy)return;
+  if(!navigator.onLine){toast('Conecte-se à internet para baixar.');return;}
+  audioPackBusy=true;audioPackStop=false;audioPackMessage='Preparando…';audioPackUI();
+  let fail=0;
+  try{
+    if(navigator.storage?.persist)await navigator.storage.persist().catch(()=>false);
+    const m=await audioManifest(), pending=[...m.files];let done=0;
+    async function worker(){
+      while(!audioPackStop && pending.length){
+        const f=pending.shift();
+        try{
+          const c=await caches.open(f.cache);
+          if(!(await c.match(f.url))){
+            const r=await fetch(f.url,{cache:'reload',headers:{'X-Offline-Download':'1'}});
+            const type=r.headers.get('Content-Type')||'';
+            if(!r.ok || /text\/html/i.test(type))throw Error('HTTP '+r.status);
+            await c.put(f.url,r);
+          }
+        }catch(e){fail++;}
+        done++;audioPackMessage='Baixando gravações: '+done+'/'+m.files.length+' · '+fail+' falha(s).';audioPackUI();
+      }
+    }
+    await Promise.all([worker(),worker(),worker()]);
+  }catch(e){fail++;}
+  finally{audioPackBusy=false;await allAudioStatus();await audioStatus().catch(()=>{});if(fail)toast(fail+' falha(s); toque novamente para retomar.');else if(audioPackStop)toast('Download pausado. Você pode retomar.');}
 }
 
 // ---------- sincronização (GitHub Gist) ----------
