@@ -1,5 +1,5 @@
 // Guarda o app no aparelho para abrir sem internet. Os áudios ficam no IndexedDB, não aqui.
-const CACHE='cantolingua-4';
+const CACHE='cantolingua-5';
 const ARQUIVOS=['./','index.html','estilo.css','app.js','auto.js','manifest.webmanifest','icone-180.png','icone-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ARQUIVOS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('cantolingua-')&&x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));

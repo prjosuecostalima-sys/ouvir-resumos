@@ -33,7 +33,7 @@ p{margin:8px 0}.fraco{color:var(--fraco)}
 .vazio{text-align:center;color:var(--fraco);padding:48px 16px}
 label.campo{display:block;margin:14px 0}
 label.campo>span{display:block;color:var(--fraco);margin-bottom:6px;font-size:15px}
-input[type=text],input[type=url],select,textarea{width:100%;background:var(--carta);border:1px solid var(--carta2);border-radius:14px;padding:12px;min-height:48px}
+input[type=text],input[type=password],input[type=url],select,textarea{width:100%;background:var(--carta);border:1px solid var(--carta2);border-radius:14px;padding:12px;min-height:48px}
 textarea{min-height:190px;resize:vertical;line-height:1.6}
 .controles #traduz{font-size:15px}
 .linha{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.linha>.cresce{flex:1;min-width:0}
@@ -91,3 +91,4 @@ dialog .largo{width:100%;margin-top:8px}
  #video{height:200px;max-width:356px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.carta{background:var(--carta);border-radius:16px;padding:16px;margin:12px 0}.largo{width:100%;margin-top:8px}.botao{display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:14px;background:var(--carta2);color:var(--texto);text-decoration:none;font-weight:600;padding:8px 16px}
