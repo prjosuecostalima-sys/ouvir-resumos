@@ -30,7 +30,7 @@ const EXEMPLOS=[
 ['Minuit, chrétiens','Placide Cappeau, 1847','frances',[["Minuit,{1} chrétiens,{2} c'est{3} l'heure{4} solennelle{5}",'Meia-noite,{1} cristãos,{2} é{3} a{4} hora{4} solene{5}']]],
 ['Noche de paz','Federico Fliedner, séc. XIX','espanhol',[['Noche{1} de{2} paz,{3} noche{1} de{2} amor{4}','Noite{1} de{2} paz,{3} noite{1} de{2} amor{4}']]],
 ['Amazing Grace','John Newton, 1779','ingles',[['Amazing{1} grace!{2} how{3} sweet{4} the{5} sound{6}','Maravilhosa{1} graça!{2} quão{3} doce{4} o{5} som{6}'],['That{7} saved{8} a{9} wretch{10} like{11} me!{12}','que{7} salvou{8} um{9} miserável{10} como{11} eu!{12}']]]];
-function novaLinha(o,t){o=Texto.marcas(o);t=Texto.marcas(t);return{id:novoId(),o:o.texto,t:t.texto,inicio:null,co:o.cores,ct:t.cores}}
+function novaLinha(o,t){o=Texto.marcas(o);t=Texto.marcas(t);return{id:novoId(),o:o.texto,t:t.texto,inicio:null,fim:null,co:o.cores,ct:t.cores}}
 const exemplos=()=>EXEMPLOS.map(([titulo,artista,idioma,l])=>({id:novoId(),titulo,artista,idioma,fonte:{tipo:'voz',ref:'',nome:''},linhas:l.map(x=>novaLinha(...x))}));
 
 let banco,D={musicas:[],playlists:[],palavras:[],op:{}};
@@ -54,7 +54,7 @@ const ICONES={play:'M7 4v16l13-8z',pause:'M6 4h4v16H6zM14 4h4v16h-4z',antes:'M6 
 function icone(n){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');const p=document.createElementNS(s.namespaceURI,'path');p.setAttribute('d',ICONES[n]);s.append(p);return s}
 const redondo=(i,nome,f,c='')=>bt(icone(i),f,c,{'aria-label':nome});
 const segmentos=(ops,atual,f)=>{const d=h('div',{className:'segmentos'},ops.map(([v,n])=>bt(n,()=>{[...d.children].forEach(b=>b.setAttribute('aria-pressed',b.v===v));f(v)},'',{'aria-pressed':String(v===atual),v})));[...d.children].forEach((b,i)=>b.v=ops[i][0]);return d};
-function abrirFolha(...c){folha.replaceChildren(...c.flat().filter(Boolean));if(!folha.open)folha.showModal()}
+function abrirFolha(...c){folha.replaceChildren(...c.flat(2).filter(Boolean));if(!folha.open)folha.showModal()}
 folha.addEventListener('click',e=>{if(e.target===folha)folha.close()});
 const confirmar=(texto,acao,f)=>abrirFolha(h('p',{},texto),bt(acao,()=>{folha.close();f()},'largo perigo'),bt('Cancelar',()=>folha.close(),'largo'));
 
@@ -95,7 +95,7 @@ const T={id:null,fila:[],tocando:false,linha:-1,suaVez:false,cont:0,url:null,yt:
  proxima(i){return this.ls.findIndex((l,n)=>n>i&&(this.tipo==='voz'||l.inicio!=null))},
  anterior(i){for(let n=i-1;n>=0;n--)if(this.tipo==='voz'||this.ls[n].inicio!=null)return n;return -1},
  linhaEm(t){let r=-1;this.ls.forEach((l,i)=>{if(l.inicio!=null&&l.inicio<=t+.05)r=i});return r},
- fim(i){const p=this.proxima(i);return p>=0?this.ls[p].inicio:(this.duracao()||Infinity)-.15},
+ fim(i){const p=this.proxima(i),l=this.ls[i],f=p>=0?this.ls[p].inicio:(this.duracao()||Infinity)-.15;return l&&l.fim>l.inicio?Math.min(l.fim,f):f},
  // Coloca na frase i; quem=true vem de um toque da pessoa.
  irLinha(i,quem=true){if(!this.ls[i])return;if(quem){this.cancelar();this.cont=0}
   if(this.tipo==='voz'){calar();this.linha=i;if(this.tocando)this.falarLinha(i);mudou();return}
@@ -188,7 +188,7 @@ const cartaoM=(m,abrir,...extra)=>h('div',{className:'item'},bt([h('b',{},m.titu
 
 const TELAS={
  ''(){const f=D.op.filtro,usa=Object.keys(IDIOMAS).filter(i=>(!f||f===i)&&D.musicas.some(m=>m.idioma===i));
-  tela.append(topo('Músicas',null,bt('+ Nova',()=>ir('editar/nova'),'forte')),h('div',{className:'rolar'},
+  tela.append(topo('Músicas',null,bt('+ Nova',()=>ir('nova'),'forte')),h('div',{className:'rolar'},
    filtro(),usa.length?usa.map(i=>{const l=D.musicas.filter(m=>m.idioma===i);return[h('h2',{},IDIOMAS[i].nome),l.map(m=>cartaoM(m,()=>abrirMusica(m.id,l.map(x=>x.id))))]}).flat(2):h('p',{className:'vazio'},'Nenhuma música aqui ainda. Toque em + Nova.')))},
 
  playlists(){const nome=h('input',{type:'text',placeholder:'Nome da playlist',className:'cresce','aria-label':'Nome da playlist'});
@@ -214,7 +214,7 @@ const TELAS={
   const vez=h('div',{className:'suavez'},'Sua vez de cantar'),play=redondo('play','Tocar',()=>T.alternar(),'play'),barra=barraTempo();
   const passo=!voz&&!m.linhas.some(l=>l.inicio!=null)&&m.linhas.length>0;
   tela.append(topo(m.titulo,'',bt('Dirigir',()=>{if(m.fonte.tipo==='youtube')return avisar('O modo dirigir é só áudio, e o YouTube exige o vídeo na tela.');T.pausar();ir('carro')}),bt('Opções',()=>opcoes(m))),letra,
-   h('div',{className:'controles'},vez,passo&&bt('Marcar o tempo das frases para usar o loop',()=>ir('sync/'+id),'liso'),!voz&&barra.el,
+   h('div',{className:'controles'},vez,traduzindo.has(id)?h('p',{id:'traduz',className:'fraco',style:'margin:2px 0;text-align:center'},traduzindo.get(id).texto):m.linhas.some(l=>!l.t)&&bt('Completar tradução',()=>{traduzirMusica(m);desenhar()},'liso'),passo&&bt('Marcar o tempo das frases para usar o loop',()=>ir('sync/'+id),'liso'),!voz&&barra.el,
     segmentos([['normal','Normal'],['frase','Repetir frase'],['treino','Treino']],D.op.modo,v=>{D.op.modo=v;T.cont=0;salvar()}),
     h('div',{className:'botoes'},redondo('antes','Frase anterior',()=>T.voltar()),redondo('repetir','Repetir a frase',()=>T.repetir()),play,redondo('depois','Próxima frase',()=>T.avancar()),redondo('pular','Próxima música',()=>T.outraMusica()))));
   let ultima=-2;const versos=[...letra.querySelectorAll('.verso')];
@@ -237,7 +237,7 @@ const TELAS={
    o=h('textarea',{value:m.linhas.map(l=>l.o).join('\n'),dir:'auto',autocapitalize:'off',spellcheck:false}),t=h('textarea',{value:m.linhas.map(l=>l.t).join('\n')}),
    qual=h('b'),cont=h('p'),link=h('input',{type:'url',placeholder:'Link do YouTube',className:'cresce','aria-label':'Link do YouTube'}),
    arq=h('input',{type:'file',accept:'audio/*,.mp3,.m4a,.aac,.wav',hidden:true,onchange(){const f=arq.files[0];if(!f)return;arquivo=f;fonte={tipo:'arquivo',ref:'',nome:f.name};if(!ti.value)ti.value=f.name.replace(/\.[^.]+$/,'');ver()}});
-  const ver=()=>{qual.textContent=FONTES[fonte.tipo]+(fonte.nome?': '+fonte.nome:'');const a=Texto.linhas(o.value).length,b=Texto.linhas(t.value).length;cont.className=a===b?'fraco':'alerta';cont.textContent=a===b?a+' frases alinhadas.':'A letra tem '+a+' linhas e a tradução tem '+b+'. Precisam ter o mesmo número.'};
+  const ver=()=>{qual.textContent=FONTES[fonte.tipo]+(fonte.nome?': '+fonte.nome:'');const a=Texto.linhas(o.value).length,b=Texto.linhas(t.value).length;cont.className=a===b||!b?'fraco':'alerta';cont.textContent=!b?'Sem tradução: o app pode traduzir depois de salvar.':a===b?a+' frases alinhadas.':'A letra tem '+a+' linhas e a tradução tem '+b+'. Precisam ter o mesmo número.'};
   o.oninput=t.oninput=ver;ver();
   const campo=(n,e)=>h('label',{className:'campo'},h('span',{},n),e);
   tela.append(topo(nova?'Nova música':'Editar',nova?'':'m/'+id,bt('Salvar',async()=>{
@@ -260,7 +260,7 @@ const TELAS={
   const filaAntes=T.id===id?T.fila:[id];T.pausar();T.carregar(id,[id]);const modo=D.op.modo;D.op.modo='normal';
   let vez=m.linhas.findIndex(l=>l.inicio==null);if(vez<0)vez=m.linhas.length;
   const lista=h('div',{className:'rolar'}),texto=h('p',{style:'font-size:22px;font-weight:700;text-align:center;margin:4px 0',dir:'auto'}),play=bt('Tocar',()=>T.alternar()),
-   agora=bt('Começou agora',()=>{const t=Math.max(0,T.tempo()-.2*D.op.vel);m.linhas[vez].inicio=+t.toFixed(2);vez++;salvar();ver()},'agora forte'),
+   agora=bt('Começou agora',()=>{const t=Math.max(0,T.tempo()-.2*D.op.vel);m.linhas[vez].inicio=+t.toFixed(2);m.linhas[vez].fim=null;vez++;salvar();ver()},'agora forte'),
    desf=bt('Desfazer',()=>{vez--;m.linhas[vez].inicio=null;salvar();T.irTempo(vez?Math.max(0,m.linhas[vez-1].inicio||0):0);ver()}),barra=barraTempo();
   const ajusta=(l,d)=>{l.inicio=+Math.max(0,l.inicio+d).toFixed(2);salvar();ver()};
   const ver=()=>{lista.replaceChildren(...m.linhas.map((l,i)=>h('div',{className:'marca'+(i===vez?' vez':'')},h('span',{dir:'auto'},l.o),
@@ -293,12 +293,12 @@ const TELAS={
    pe.replaceChildren(vira?h('div',{className:'linha'},bt('Errei',()=>resp(p,false),'cresce',{style:'min-height:64px;background:var(--vermelho);color:#10121f'}),bt('Acertei',()=>resp(p,true),'cresce',{style:'min-height:64px;background:var(--verde);color:#10121f'})):bt('Mostrar',()=>ver(true),'agora forte'))};
   tela.append(topo('Revisão','palavras'),area,pe);ver(false)},
 
- ajustes(){const arq=h('input',{type:'file',accept:'.json,application/json',hidden:true,async onchange(){try{const x=validar(JSON.parse(await arq.files[0].text()));confirmar('O backup tem '+x.musicas.length+' músicas e vai substituir tudo o que está no app.','Substituir',async()=>{T.fechar();D={...x,op:D.op};await salvar();avisar('Backup restaurado.');ir('')})}catch{avisar('Este arquivo não é um backup válido. Nada foi alterado.')}arq.value=''}});
+ ajustes(){const arq=h('input',{type:'file',accept:'.json,application/json',hidden:true,async onchange(){try{const x=validar(JSON.parse(await arq.files[0].text()));confirmar('O backup tem '+x.musicas.length+' músicas e vai substituir tudo o que está no app.','Substituir',async()=>{T.fechar();D={...x,op:D.op,dic:D.dic};await salvar();avisar('Backup restaurado.');ir('')})}catch{avisar('Este arquivo não é um backup válido. Nada foi alterado.')}arq.value=''}});
   const uso=h('p',{className:'fraco'});navigator.storage?.estimate?.().then(e=>uso.textContent='Espaço usado: '+(e.usage/1048576).toFixed(1).replace('.',',')+' MB');
   tela.append(topo('Ajustes',null),h('div',{className:'rolar'},
    !matchMedia('(display-mode: standalone)').matches&&!navigator.standalone&&[h('h2',{},'Instalar no iPhone'),h('p',{},'No Safari, toque em Compartilhar e depois em Adicionar à Tela de Início. Faça isso antes de adicionar músicas: o app instalado guarda os dados separado do Safari.')],
    h('h2',{},'Backup'),h('p',{},'Guarda letras, cores, tempos, playlists e palavras. Os áudios não entram.'),h('div',{className:'linha'},bt('Salvar backup',exportar,'forte'),bt('Restaurar backup',()=>arq.click())),arq,uso,
-   h('h2',{},'Como adicionar uma música'),h('ol',{style:'padding-left:22px;margin:0'},['Toque em + Nova e escolha o arquivo de áudio ou cole o link do YouTube.','Cole a letra e a tradução, uma frase por linha.','Em Opções, use Marcar tempo ouvindo a música uma vez.','Em Opções, use Ligar cores.'].map(x=>h('li',{style:'margin:8px 0'},x))),
+   h('h2',{},'Como adicionar uma música'),h('ol',{style:'padding-left:22px;margin:0'},['No YouTube, toque em Compartilhar e em Copiar link.','Aqui, toque em + Nova e em Colar link do YouTube.','Toque na versão certa da letra. O app traduz e liga as cores.','Se a letra aparecer fora do tempo, ajuste em Opções.'].map(x=>h('li',{style:'margin:8px 0'},x))),
    h('h2',{},'Cores já prontas'),h('p',{},'Você pode numerar as palavras ao colar: Stille{1} Nacht{2} na letra e Noite{2} silenciosa{1} na tradução. Números iguais recebem a mesma cor.')))}
 };
 function filtro(){const f=(v,n)=>bt(n,()=>{D.op.filtro=v;salvar();desenhar()},'',{'aria-pressed':String(D.op.filtro===v)});return h('div',{className:'chips'},f('','Todos'),Object.entries(IDIOMAS).map(([k,v])=>f(k,v.nome)))}
@@ -307,7 +307,7 @@ function barraTempo(){const a=h('span',{},'0:00'),b=h('span',{},'0:00');let mexe
  const r=h('input',{type:'range',min:0,max:1,step:.1,value:0,'aria-label':'Posição na música',oninput(){mexe=true;a.textContent=Texto.relogio(r.value)},onchange(){mexe=false;T.irTempo(+r.value)}});
  return{el:h('div',{className:'tempo'},a,r,b),atualizar(){if(mexe)return;const d=T.duracao();if(+r.max!==d&&d)r.max=d;const t=T.tempo();r.value=t;a.textContent=Texto.relogio(t);b.textContent=Texto.relogio(d)}}}
 // Mantém tempos e cores das frases que não mudaram.
-function juntarLinhas(antigas,os,ts){const resto=[...antigas];return os.map((o,i)=>{const n=novaLinha(o,ts[i]||''),k=resto.findIndex(l=>l.o===n.o);if(k<0)return n;const a=resto.splice(k,1)[0];n.id=a.id;n.inicio=a.inicio;
+function juntarLinhas(antigas,os,ts){const resto=[...antigas];return os.map((o,i)=>{const n=novaLinha(o,ts[i]||''),k=resto.findIndex(l=>l.o===n.o);if(k<0)return n;const a=resto.splice(k,1)[0];n.id=a.id;n.inicio=a.inicio;n.fim=a.fim;
  if(!Object.keys(n.co).length&&!Object.keys(n.ct).length){n.co=a.co;if(a.t===n.t)n.ct=a.ct}return n})}
 function folhaPalavra(m,l,n){const termo=Texto.limpa(Texto.palavras(l.o)[n])||Texto.palavras(l.o)[n],t=h('input',{type:'text',value:traducaoDe(l,n),'aria-label':'Tradução',placeholder:'Tradução',style:'text-align:center'});
  const tem=()=>D.palavras.some(p=>p.idioma===m.idioma&&Texto.norma(p.termo)===Texto.norma(termo));T.pausar();
@@ -315,17 +315,19 @@ function folhaPalavra(m,l,n){const termo=Texto.limpa(Texto.palavras(l.o)[n])||Te
  abrirFolha(h('p',{className:'termo',lang:IDIOMAS[m.idioma].lang,dir:'auto',style:'color:'+cor(l.co[n])},termo),t,bt('Ouvir',()=>falar(termo,m.idioma),'largo'),s,bt('Fechar',()=>folha.close(),'largo'))}
 function opcoes(m){const muda=(k,v)=>{D.op[k]=v;salvar();desenhar()},sn=[[true,'Sim'],[false,'Não']],vai=x=>bt(x[1],()=>{folha.close();ir(x[0]+'/'+m.id)},'largo');
  abrirFolha(vai(['editar','Editar letra, tradução e áudio']),m.fonte.tipo!=='voz'&&vai(['sync','Marcar tempo das frases']),vai(['cores','Ligar cores']),
+  m.fonte.tipo!=='voz'&&m.linhas.some(l=>l.inicio!=null)&&[h('h2',{},'A letra está fora do tempo?'),h('div',{className:'linha'},bt('Aparece tarde',()=>desloca(m,-.5),'cresce'),bt('Aparece cedo',()=>desloca(m,.5),'cresce'))],
   h('h2',{},'Tamanho da letra'),segmentos([[26,'P'],[34,'M'],[46,'G'],[62,'GG'],[84,'Máx.']],D.op.letra,v=>muda('letra',v)),
   h('h2',{},'Só a frase atual'),segmentos(sn,D.op.so,v=>muda('so',v)),h('h2',{},'Mostrar tradução'),segmentos(sn,D.op.traducao,v=>muda('traducao',v)),
   h('h2',{},'Lacunas para completar de memória'),segmentos([[0,'Não'],[25,'Poucas'],[50,'Metade'],[80,'Quase tudo']],D.op.lacunas,v=>muda('lacunas',v)),
   h('h2',{},'Velocidade'),segmentos([[.5,'0,5x'],[.75,'0,75x'],[1,'Normal']],D.op.vel,v=>{D.op.vel=v;salvar();if(T.tipo==='youtube'&&T.ytPronto)T.yt.setPlaybackRate(v);else som.playbackRate=v}),
   h('h2',{},'Repetições no treino'),segmentos([2,3,5,8].map(x=>[x,x+'x']),D.op.reps,v=>{D.op.reps=v;salvar()}),
   h('h2',{},'Pausa para eu cantar depois da frase'),segmentos(sn,D.op.cantar,v=>{D.op.cantar=v;salvar()}),bt('Pronto',()=>folha.close(),'largo forte'))}
+function desloca(m,d){for(const l of m.linhas){if(l.inicio!=null)l.inicio=+Math.max(0,l.inicio+d).toFixed(2);if(l.fim!=null)l.fim=+Math.max(0,l.fim+d).toFixed(2)}m.desl=+((m.desl||0)+d).toFixed(1);salvar();avisar('Letra '+(d<0?'adiantada':'atrasada')+' em meio segundo.')}
 async function exportar(){const f=new File([JSON.stringify({app:'cantolingua',musicas:D.musicas,playlists:D.playlists,palavras:D.palavras})],'cantolingua-backup.json',{type:'application/json'});
  if(navigator.canShare?.({files:[f]})&&/iP(hone|ad)/.test(navigator.userAgent)){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')avisar('Não consegui salvar o backup.')}return}
  const u=URL.createObjectURL(f);h('a',{href:u,download:f.name}).click();setTimeout(()=>URL.revokeObjectURL(u),1e4)}
 function validar(x){if(x.app!=='cantolingua')throw 0;const s=v=>String(v??''),cs=o=>Object.fromEntries(Object.entries(o||{}).filter(([k,v])=>/^\d+$/.test(k)&&Number.isInteger(v)&&v>=0)),idi=i=>{if(!Object.hasOwn(IDIOMAS,i))throw 0;return i};
- const musicas=x.musicas.map(m=>({id:s(m.id),titulo:s(m.titulo),artista:s(m.artista),idioma:idi(m.idioma),fonte:{tipo:Object.hasOwn(FONTES,m.fonte.tipo)?m.fonte.tipo:'voz',ref:s(m.fonte.ref),nome:s(m.fonte.nome)},linhas:m.linhas.map(l=>({id:s(l.id),o:s(l.o),t:s(l.t),inicio:Number.isFinite(l.inicio)?l.inicio:null,co:cs(l.co),ct:cs(l.ct)}))})),ids=new Set(musicas.map(m=>m.id));
+ const musicas=x.musicas.map(m=>({id:s(m.id),titulo:s(m.titulo),artista:s(m.artista),idioma:idi(m.idioma),fonte:{tipo:Object.hasOwn(FONTES,m.fonte.tipo)?m.fonte.tipo:'voz',ref:s(m.fonte.ref),nome:s(m.fonte.nome)},linhas:m.linhas.map(l=>({id:s(l.id),o:s(l.o),t:s(l.t),inicio:Number.isFinite(l.inicio)?l.inicio:null,fim:Number.isFinite(l.fim)?l.fim:null,co:cs(l.co),ct:cs(l.ct)}))})),ids=new Set(musicas.map(m=>m.id));
  return{musicas,playlists:x.playlists.map(p=>({id:s(p.id),nome:s(p.nome),ids:p.ids.filter(i=>ids.has(i))})),palavras:x.palavras.map(p=>({id:s(p.id),termo:s(p.termo),traducao:s(p.traducao),idioma:idi(p.idioma),frase:s(p.frase),fraseT:s(p.fraseT),nivel:Math.min(6,Math.max(0,p.nivel|0)),volta:+p.volta||0}))}}
 
 let sair=null;
@@ -340,7 +342,7 @@ function desenhar(){
  sair=f(id)||null}
 window.addEventListener('hashchange',()=>{if(folha.open)folha.close();desenhar()});
 
-(async()=>{
+document.addEventListener('DOMContentLoaded',async()=>{
  try{await abrirBanco();const g=await ler('dados','tudo');if(g)D=g;else D.musicas=exemplos();D.op={...PADRAO,...D.op};if(!g)await salvar()}
  catch{D.musicas=exemplos();D.op={...PADRAO};avisar('Este navegador não deixou guardar dados. Saia da navegação privada.')}
  desenhar();navigator.storage?.persist?.().catch(()=>{});
@@ -350,4 +352,4 @@ window.addEventListener('hashchange',()=>{if(folha.open)folha.close();desenhar()
   if(self.crossOriginIsolated)navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});
   navigator.serviceWorker.register('sw.js').catch(()=>{});
  }
-})();
+});

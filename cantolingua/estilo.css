@@ -35,6 +35,7 @@ label.campo{display:block;margin:14px 0}
 label.campo>span{display:block;color:var(--fraco);margin-bottom:6px;font-size:15px}
 input[type=text],input[type=url],select,textarea{width:100%;background:var(--carta);border:1px solid var(--carta2);border-radius:14px;padding:12px;min-height:48px}
 textarea{min-height:190px;resize:vertical;line-height:1.6}
+.controles #traduz{font-size:15px}
 .linha{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.linha>.cresce{flex:1;min-width:0}
 .alerta{color:var(--amarelo)}
 /* letra */
