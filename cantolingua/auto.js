@@ -37,8 +37,8 @@ const serve=(r,texto,dur)=>{const t=contem(r.trackName,texto),perto=dur&&Math.ab
 async function nomeDoVideo(ref){try{const r=await pegar('https://noembed.com/embed?url='+encodeURIComponent('https://www.youtube.com/watch?v='+ref));return r.title?{title:r.title,author:r.author_name||''}:null}catch{return null}}
 const erroVideo=c=>c===101||c===150?'O dono deste vídeo não permite tocar fora do YouTube. Tente outra versão.':'O YouTube não abriu este vídeo. Tente de novo ou use outra versão.';
 async function buscarLetras(texto,dur){
- const q=limparTitulo(texto)||texto,partes=q.split(/\s+[-–—]\s+/),tentativas=[q.replace(/\s+[-–—]\s+/g,' '),...(partes.length>1?[partes.slice(1).join(' '),partes[0]]:[])];
- let achadas=[];for(const x of tentativas){const r=await pegar('https://lrclib.net/api/search?q='+encodeURIComponent(x));achadas=(Array.isArray(r)?r:[]).filter(y=>!y.instrumental&&(y.syncedLyrics||y.plainLyrics));if(achadas.length)break}
+ const q=limparTitulo(texto)||texto,partes=q.split(/\s+[-–—]\s+/),tentativas=[q.replace(/\s+[-–—]\s+/g,' '),...(partes.length>1?[partes.slice(1).join(' '),partes[0]]:[]),...(/,/.test(q)?[partes.at(-1).split(',')[0]]:[])];
+ let achadas=[];for(const x of tentativas){const r=await pegar('https://lrclib.net/api/search?q='+encodeURIComponent(x));achadas.push(...(Array.isArray(r)?r:[]).filter(y=>!y.instrumental&&(y.syncedLyrics||y.plainLyrics)));if(achadas.some(y=>serve(y,texto,dur)))break}
  const nota=r=>(r.syncedLyrics?0:40)+(dur?Math.min(60,Math.abs((r.duration||0)-dur)):0)+(1-contem(r.trackName,q))*50+(1-contem(r.artistName,texto))*20,vistos=new Set();
  return achadas.sort((a,b)=>nota(a)-nota(b)).filter(r=>{const k=r.trackName+r.artistName+Math.round(r.duration);return!vistos.has(k)&&vistos.add(k)}).slice(0,8)}
 function linhasDaLetra(r){
@@ -115,7 +115,7 @@ TELAS.nova=function(){
   const t=setTimeout(segue,9000);
   yt=new YT.Player(alvo,{videoId:ref,playerVars:{playsinline:1,rel:0,origin:location.origin},events:{
    onReady(e){if(!vivo||eu!==vez)return;dur=e.target.getDuration()||0;segue(e.target.getVideoData?.()||{})},
-   onError(e){clearTimeout(t);foi=true;semNome(erroVideo(e.data))}}})}
+   onError(e){clearTimeout(t);foi=true;semNome(erroVideo(e.data)+' Cole outro link.');vez++;lista.replaceChildren()}}})}
  function usarArquivo(f){const eu=++vez;arquivo=f;fonte={tipo:'arquivo',ref:'',nome:f.name};$('#video').hidden=true;$('#video').replaceChildren();yt=null;const nome=f.name.replace(/\.[^.]+$/,'').replace(/^\d+[\s._-]+/,'').replace(/_/g,' ');campo.value=nome;
   const u=URL.createObjectURL(f),a=new Audio();let foi=false;const vai=()=>{if(foi)return;foi=true;dur=isFinite(a.duration)?a.duration:0;URL.revokeObjectURL(u);if(vivo&&eu===vez)buscar(nome,true)};a.onloadedmetadata=a.onerror=vai;setTimeout(vai,3000);a.preload='metadata';a.src=u}
  function enviar(){const v=campo.value.trim();if(!v)return campo.focus();const y=Texto.youtube(v);if(y)usarLink(y);else if(/^https?:/i.test(v))avisar('Só links do YouTube funcionam aqui.');else buscar(v)}
