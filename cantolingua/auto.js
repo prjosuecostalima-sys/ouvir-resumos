@@ -29,10 +29,17 @@ function limparTitulo(s){
  s=s.replace(/[([【{][^)\]】}]*[)\]】}]/g,x=>LIXO.test(x)?' ':x).replace(/\s*[|•].*$/,'').replace(/\b(ft|feat)\.?\s.*$/i,'');
  return s.replace(new RegExp(LIXO.source,'gi'),' ').replace(/["“”„]/g,'').replace(/\s*[-–—:]\s*$/,'').replace(/[([{]\s*[)\]}]/g,' ').replace(/\s+/g,' ').trim()}
 async function pegar(url){const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);try{const r=await fetch(url,{signal:c.signal,referrerPolicy:'no-referrer'});if(!r.ok)throw Object.assign(Error('http'),{status:r.status});return await r.json()}finally{clearTimeout(t)}}
+// Quanto do nome (0 a 1) aparece no título procurado.
+function contem(nome,texto){const f=x=>Texto.palavras((x||'').replace(/[^\p{L}\p{M}\p{N}]+/gu,' ')).map(Texto.norma).filter(Boolean),a=f(limparTitulo(nome||'')),b=new Set(f(texto));return a.length?a.filter(x=>b.has(x)).length/a.length:0}
+// Certa o bastante para usar sem perguntar?
+const serve=(r,texto,dur)=>{const t=contem(r.trackName,texto),perto=dur&&Math.abs((r.duration||0)-dur)<=8;return t>=.6||(t>=.3&&perto)};
+// Título do vídeo quando o próprio player não informa.
+async function nomeDoVideo(ref){try{const r=await pegar('https://noembed.com/embed?url='+encodeURIComponent('https://www.youtube.com/watch?v='+ref));return r.title?{title:r.title,author:r.author_name||''}:null}catch{return null}}
+const erroVideo=c=>c===101||c===150?'O dono deste vídeo não permite tocar fora do YouTube. Tente outra versão.':'O YouTube não abriu este vídeo. Tente de novo ou use outra versão.';
 async function buscarLetras(texto,dur){
  const q=limparTitulo(texto)||texto,partes=q.split(/\s+[-–—]\s+/),tentativas=[q.replace(/\s+[-–—]\s+/g,' '),...(partes.length>1?[partes.slice(1).join(' '),partes[0]]:[])];
  let achadas=[];for(const x of tentativas){const r=await pegar('https://lrclib.net/api/search?q='+encodeURIComponent(x));achadas=(Array.isArray(r)?r:[]).filter(y=>!y.instrumental&&(y.syncedLyrics||y.plainLyrics));if(achadas.length)break}
- const nota=r=>(r.syncedLyrics?0:40)+(dur?Math.min(60,Math.abs((r.duration||0)-dur)):0),vistos=new Set();
+ const nota=r=>(r.syncedLyrics?0:40)+(dur?Math.min(60,Math.abs((r.duration||0)-dur)):0)+(1-contem(r.trackName,q))*50+(1-contem(r.artistName,texto))*20,vistos=new Set();
  return achadas.sort((a,b)=>nota(a)-nota(b)).filter(r=>{const k=r.trackName+r.artistName+Math.round(r.duration);return!vistos.has(k)&&vistos.add(k)}).slice(0,8)}
 function linhasDaLetra(r){
  const nova=(o,inicio=null)=>({id:novoId(),o,t:'',inicio,fim:null,co:{},ct:{}});
@@ -84,34 +91,47 @@ function colorirMusica(m){
 /* ----- tela Nova ----- */
 TELAS.nova=function(){
  T.fechar();let fonte={tipo:'voz',ref:'',nome:''},arquivo=null,dur=0,yt=null,vivo=true,vez=0;
- const campo=h('input',{type:'text',className:'cresce',placeholder:'Link do YouTube ou nome da música','aria-label':'Link do YouTube ou nome da música',autocapitalize:'off',autocorrect:'off',spellcheck:false}),
+ const campo=h('input',{type:'text',className:'cresce',placeholder:'Link do YouTube ou nome da música','aria-label':'Link do YouTube ou nome da música',autocapitalize:'off',autocorrect:'off',spellcheck:false,onpaste(){setTimeout(()=>{if(Texto.youtube(campo.value))enviar()})}}),
   estado=h('p',{role:'status'}),lista=h('div'),
   arq=h('input',{type:'file',accept:'audio/*,.mp3,.m4a,.aac,.wav',hidden:true,onchange(){if(arq.files[0])usarArquivo(arq.files[0])}});
  const criar=(linhas,titulo,artista,idioma)=>({id:novoId(),titulo:titulo||'Sem título',artista:artista||'',idioma:idioma||D.op.filtro||'ingles',fonte,linhas});
  async function guardar(m,destino){if(arquivo)try{await gravar('audios',m.id,arquivo)}catch{return avisar('Não coube no aparelho. Libere espaço e tente de novo.')}D.musicas.push(m);await salvar();T.fila=[m.id];ir(destino+'/'+m.id)}
- async function escolher(r){const l=linhasDaLetra(r),m=criar(l,r.trackName,r.artistName,acharIdioma(l.map(x=>x.o).join('\n')));await guardar(m,'m');traduzirMusica(m)}
+ async function escolher(r){const l=linhasDaLetra(r),m=criar(l,r.trackName,r.artistName,acharIdioma(l.map(x=>x.o).join('\n')));m.dur=dur||r.duration||0;await guardar(m,'m');traduzirMusica(m)}
  const mao=titulo=>bt('Colar a letra eu mesmo',()=>guardar(criar([],titulo,''),'editar'),'largo');
- async function buscar(texto){const eu=++vez;lista.replaceChildren();estado.textContent='Procurando a letra…';
+ async function buscar(texto,sozinho){const eu=++vez;lista.replaceChildren();estado.textContent='Procurando a letra…';
   try{const r=await buscarLetras(texto,dur);if(!vivo||eu!==vez)return;
+   if(sozinho&&r.length&&serve(r[0],texto,dur)){estado.textContent='Montando a música…';await escolher(r[0]);avisar('Pronto: '+r[0].trackName+', '+r[0].artistName+'. Se a letra não for esta, toque em Opções e Trocar letra.');return}
    estado.textContent=r.length?'Toque na versão certa:':'Não achei a letra de “'+limparTitulo(texto)+'”. Corrija o nome acima (artista e música) e busque de novo.';
    if(!r.length)campo.value=limparTitulo(texto);
    lista.replaceChildren(...r.map((x,i)=>{const perto=dur&&x.syncedLyrics&&Math.abs(x.duration-dur)<=3;return cartaoM({titulo:x.trackName,artista:x.artistName,fonte:{}},()=>escolher(x),h('small',{style:'padding:0 14px;text-align:right'},[Texto.relogio(x.duration),h('br'),!x.syncedLyrics?'sem tempo':perto?'✓ combina':'com tempo']))}),mao(limparTitulo(texto)))
-  }catch{if(!vivo||eu!==vez)return;estado.textContent=navigator.onLine?'O serviço de letras não respondeu. Tente de novo.':'Para adicionar uma música é preciso internet. Depois ela fica no aparelho.';lista.replaceChildren(bt('Tentar de novo',()=>buscar(texto),'largo'),mao(limparTitulo(texto)))}}
+  }catch{if(!vivo||eu!==vez)return;estado.textContent=navigator.onLine?'O serviço de letras não respondeu. Tente de novo.':'Para adicionar uma música é preciso internet. Depois ela fica no aparelho.';lista.replaceChildren(bt('Tentar de novo',()=>buscar(texto,sozinho),'largo'),mao(limparTitulo(texto)))}}
  async function usarLink(ref){const eu=++vez;fonte={tipo:'youtube',ref,nome:''};arquivo=null;dur=0;lista.replaceChildren();estado.textContent='Abrindo o vídeo…';
   const semNome=x=>{if(vivo&&eu===vez){estado.textContent=x;campo.value='';campo.placeholder='Nome da música e do artista';campo.focus()}};
   try{await carregarApi()}catch{return semNome('O YouTube não abriu. Confira a internet.')}if(!vivo||eu!==vez)return;
   if(yt)try{yt.destroy()}catch{}const alvo=h('div');$('#video').replaceChildren(alvo);$('#video').hidden=false;
-  const t=setTimeout(()=>semNome('O vídeo demorou. Escreva o nome da música e do artista e toque em Buscar.'),12000);
+  let foi=false;const segue=async v=>{if(foi)return;foi=true;clearTimeout(t);if(!v?.title)v=await nomeDoVideo(ref);if(!vivo||eu!==vez)return;
+    if(!v?.title)return semNome('Não consegui ler o nome do vídeo. Escreva a música e o artista e toque em Buscar.');
+    const canal=(v.author||'').replace(/\s*-\s*Topic$|VEVO$/i,'').trim();buscar(/\s[-–—]\s/.test(v.title)||!/ - Topic$|VEVO$/i.test(v.author||'')?v.title:canal+' - '+v.title,true)};
+  const t=setTimeout(segue,9000);
   yt=new YT.Player(alvo,{videoId:ref,playerVars:{playsinline:1,rel:0,origin:location.origin},events:{
-   onReady(e){clearTimeout(t);if(!vivo||eu!==vez)return;const v=e.target.getVideoData?.()||{};dur=e.target.getDuration()||0;if(!v.title)return semNome('Escreva o nome da música e do artista e toque em Buscar.');
-    const canal=(v.author||'').replace(/\s*-\s*Topic$|VEVO$/i,'').trim();buscar(/\s[-–—]\s/.test(v.title)||!/ - Topic$|VEVO$/i.test(v.author||'')?v.title:canal+' - '+v.title)},
-   onError(){clearTimeout(t);semNome('O dono deste vídeo não permite tocar fora do YouTube. Cole o link de outra versão.')}}})}
+   onReady(e){if(!vivo||eu!==vez)return;dur=e.target.getDuration()||0;segue(e.target.getVideoData?.()||{})},
+   onError(e){clearTimeout(t);foi=true;semNome(erroVideo(e.data))}}})}
  function usarArquivo(f){const eu=++vez;arquivo=f;fonte={tipo:'arquivo',ref:'',nome:f.name};$('#video').hidden=true;$('#video').replaceChildren();yt=null;const nome=f.name.replace(/\.[^.]+$/,'').replace(/^\d+[\s._-]+/,'').replace(/_/g,' ');campo.value=nome;
-  const u=URL.createObjectURL(f),a=new Audio();let foi=false;const vai=()=>{if(foi)return;foi=true;dur=isFinite(a.duration)?a.duration:0;URL.revokeObjectURL(u);if(vivo&&eu===vez)buscar(nome)};a.onloadedmetadata=a.onerror=vai;setTimeout(vai,3000);a.preload='metadata';a.src=u}
+  const u=URL.createObjectURL(f),a=new Audio();let foi=false;const vai=()=>{if(foi)return;foi=true;dur=isFinite(a.duration)?a.duration:0;URL.revokeObjectURL(u);if(vivo&&eu===vez)buscar(nome,true)};a.onloadedmetadata=a.onerror=vai;setTimeout(vai,3000);a.preload='metadata';a.src=u}
  function enviar(){const v=campo.value.trim();if(!v)return campo.focus();const y=Texto.youtube(v);if(y)usarLink(y);else if(/^https?:/i.test(v))avisar('Só links do YouTube funcionam aqui.');else buscar(v)}
  const colar=async()=>{try{const v=(await navigator.clipboard.readText()).trim();if(!v)throw 0;campo.value=v.slice(0,300);enviar()}catch{campo.focus();avisar('Segure o dedo no campo e toque em Colar.')}};
  tela.append(topo('Nova música',''),h('div',{className:'rolar'},
   bt('Colar link do YouTube',colar,'agora forte'),bt('Escolher arquivo de áudio',()=>arq.click(),'agora'),arq,
   h('form',{className:'linha',style:'margin-top:16px',onsubmit(e){e.preventDefault();campo.blur();enviar()}},campo,h('button',{className:'forte'},'Buscar')),
-  estado,lista,h('p',{className:'fraco'},'O app busca a letra, traduz e liga as cores. Para isso, o nome da música vai para o LRCLIB e a letra vai para o tradutor MyMemory.')));
+  estado,lista,h('p',{className:'fraco'},'O app busca a letra, traduz e liga as cores. Para isso, o nome da música vai para o LRCLIB e a letra vai para o tradutor MyMemory. Às vezes o link vai para o Noembed, que informa o título.')));
  return()=>{vivo=false;if(yt)try{yt.destroy()}catch{}$('#video').replaceChildren()}};
+
+/* ----- trocar a letra de uma música pronta ----- */
+TELAS.trocar=function(id){
+ const m=musica(id);if(!m)return ir('');T.pausar();let vivo=true;
+ const campo=h('input',{type:'text',className:'cresce',value:[m.artista,m.titulo].filter(Boolean).join(' '),'aria-label':'Artista e música'}),estado=h('p',{role:'status'}),lista=h('div');
+ const usar=async r=>{m.linhas=linhasDaLetra(r);m.titulo=r.trackName;m.artista=r.artistName;m.idioma=acharIdioma(m.linhas.map(x=>x.o).join('\n'))||m.idioma;T.linha=-1;await salvar();ir('m/'+id);traduzirMusica(m)};
+ const busca=async()=>{lista.replaceChildren();estado.textContent='Procurando…';try{const r=await buscarLetras(campo.value,m.dur);if(!vivo)return;estado.textContent=r.length?'Toque na letra certa:':'Não achei. Mude o nome e busque de novo.';
+  lista.replaceChildren(...r.map(x=>h('div',{className:'item'},bt([h('b',{},x.trackName),h('small',{},x.artistName+' · '+Texto.relogio(x.duration)+(x.syncedLyrics?'':' · sem tempo')),h('br'),h('small',{},(linhasDaLetra(x)[0]?.o||'')+'…')],()=>usar(x),'abrir'))))}catch{if(vivo)estado.textContent='O serviço de letras não respondeu. Tente de novo.'}};
+ tela.append(topo('Trocar letra','m/'+id),h('div',{className:'rolar'},h('form',{className:'linha',onsubmit(e){e.preventDefault();campo.blur();busca()}},campo,h('button',{className:'forte'},'Buscar')),estado,lista));busca();
+ return()=>{vivo=false}};
