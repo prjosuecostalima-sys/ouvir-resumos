@@ -50,11 +50,11 @@ function h(tag,props,...filhos){const e=document.createElement(tag);
  e.append(...filhos.flat().filter(x=>x!=null&&x!==false));return e}
 const bt=(t,f,c='',p={})=>h('button',{type:'button',className:c,onclick:f,...p},t);
 let tAviso;function avisar(t){const a=$('#aviso');a.textContent=t;a.classList.add('ver');clearTimeout(tAviso);tAviso=setTimeout(()=>a.classList.remove('ver'),4500)}
-const ICONES={play:'M7 4v16l13-8z',pause:'M6 4h4v16H6zM14 4h4v16h-4z',antes:'M6 5h2v14H6zM20 5v14L9 12z',depois:'M16 5h2v14h-2zM4 5v14l11-7z',repetir:'M7 7h9v3l5-4.500-5-4.500v3H5v7h2zM17 17H8v-3l-5 4.500 5 4.500v-3h11v-7h-2z',pular:'M3 5v14l8-7zM11 5v14l8-7zM19 5h2v14h-2z'};
+const ICONES={lixo:'M9 3h6l1 2h4v2H4V5h4zM6 9h12l-1 12H7zM10 11v8h1.500v-8zM12.500 11v8H14v-8z',play:'M7 4v16l13-8z',pause:'M6 4h4v16H6zM14 4h4v16h-4z',antes:'M6 5h2v14H6zM20 5v14L9 12z',depois:'M16 5h2v14h-2zM4 5v14l11-7z',repetir:'M7 7h9v3l5-4.500-5-4.500v3H5v7h2zM17 17H8v-3l-5 4.500 5 4.500v-3h11v-7h-2z',pular:'M3 5v14l8-7zM11 5v14l8-7zM19 5h2v14h-2z'};
 function icone(n){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');const p=document.createElementNS(s.namespaceURI,'path');p.setAttribute('d',ICONES[n]);s.append(p);return s}
 const redondo=(i,nome,f,c='')=>bt(icone(i),f,c,{'aria-label':nome});
 const segmentos=(ops,atual,f)=>{const d=h('div',{className:'segmentos'},ops.map(([v,n])=>bt(n,()=>{[...d.children].forEach(b=>b.setAttribute('aria-pressed',b.v===v));f(v)},'',{'aria-pressed':String(v===atual),v})));[...d.children].forEach((b,i)=>b.v=ops[i][0]);return d};
-function abrirFolha(...c){folha.replaceChildren(...c.flat(2).filter(Boolean));if(!folha.open)folha.showModal()}
+function abrirFolha(...c){folha.replaceChildren(...c.flat(2).filter(Boolean));if(!folha.open)folha.showModal();document.activeElement?.blur()}
 folha.addEventListener('click',e=>{if(e.target===folha)folha.close()});
 const confirmar=(texto,acao,f)=>abrirFolha(h('p',{},texto),bt(acao,()=>{folha.close();f()},'largo perigo'),bt('Cancelar',()=>folha.close(),'largo'));
 
@@ -189,7 +189,7 @@ const cartaoM=(m,abrir,...extra)=>h('div',{className:'item'},bt([h('b',{},m.titu
 const TELAS={
  ''(){const f=D.op.filtro,usa=Object.keys(IDIOMAS).filter(i=>(!f||f===i)&&D.musicas.some(m=>m.idioma===i));
   tela.append(topo('Músicas',null,bt('+ Nova',()=>ir('nova'),'forte')),h('div',{className:'rolar'},
-   filtro(),usa.length?usa.map(i=>{const l=D.musicas.filter(m=>m.idioma===i);return[h('h2',{},IDIOMAS[i].nome),l.map(m=>cartaoM(m,()=>abrirMusica(m.id,l.map(x=>x.id))))]}).flat(2):h('p',{className:'vazio'},'Nenhuma música aqui ainda. Toque em + Nova.')))},
+   filtro(),usa.length?usa.map(i=>{const l=D.musicas.filter(m=>m.idioma===i);return[h('h2',{},IDIOMAS[i].nome),l.map(m=>cartaoM(m,()=>abrirMusica(m.id,l.map(x=>x.id)),bt(icone('lixo'),()=>apagarMusica(m,desenhar),'liso lixo',{'aria-label':'Apagar '+m.titulo})))]}).flat(2):h('p',{className:'vazio'},'Nenhuma música aqui ainda. Toque em + Nova.')))},
 
  playlists(){const nome=h('input',{type:'text',placeholder:'Nome da playlist',className:'cresce','aria-label':'Nome da playlist'});
   tela.append(topo('Playlists',null),h('div',{className:'rolar'},
@@ -262,7 +262,7 @@ const TELAS={
     h('div',{className:'linha',style:'margin-top:8px'},link,bt('Usar link',()=>{const y=Texto.youtube(link.value);if(!y)return avisar('Não reconheci este link do YouTube.');fonte={tipo:'youtube',ref:y,nome:''};arquivo=null;link.value='';ver()})),
     h('p',{className:'fraco'},'Arquivo e voz funcionam offline. YouTube precisa de internet.'),
     campo('Letra original, uma frase por linha',o),campo('Tradução em português, na mesma ordem',t),cont,
-    !nova&&bt('Apagar música',()=>confirmar('Apagar “'+m.titulo+'” deste aparelho?','Apagar música',async()=>{if(T.id===m.id)T.fechar();D.musicas=D.musicas.filter(x=>x!==m);D.playlists.forEach(p=>p.ids=p.ids.filter(x=>x!==m.id));await gravar('audios',m.id).catch(()=>{});await salvar();ir('')}),'perigo')))},
+    !nova&&bt('Apagar música',()=>apagarMusica(m,()=>ir('')),'perigo')))},
 
  sync(id){const m=musica(id);if(!m)return ir('');if(m.fonte.tipo==='voz'){avisar('Com a voz do aparelho não é preciso marcar tempo.');return ir('m/'+id)}
   const filaAntes=T.id===id?T.fila:[id];T.pausar();T.carregar(id,[id]);const modo=D.op.modo;D.op.modo='normal';
@@ -301,11 +301,13 @@ const TELAS={
    pe.replaceChildren(vira?h('div',{className:'linha'},bt('Errei',()=>resp(p,false),'cresce',{style:'min-height:64px;background:var(--vermelho);color:#10121f'}),bt('Acertei',()=>resp(p,true),'cresce',{style:'min-height:64px;background:var(--verde);color:#10121f'})):bt('Mostrar',()=>ver(true),'agora forte'))};
   tela.append(topo('Revisão','palavras'),area,pe);ver(false)},
 
- ajustes(){const arq=h('input',{type:'file',accept:'.json,application/json',hidden:true,async onchange(){try{const x=validar(JSON.parse(await arq.files[0].text()));confirmar('O backup tem '+x.musicas.length+' músicas e vai substituir tudo o que está no app.','Substituir',async()=>{T.fechar();D={...x,op:D.op,dic:D.dic};await salvar();avisar('Backup restaurado.');ir('')})}catch{avisar('Este arquivo não é um backup válido. Nada foi alterado.')}arq.value=''}});
+ ajustes(){const arq=h('input',{type:'file',accept:'.json,application/json',hidden:true,async onchange(){try{const x=validar(JSON.parse(await arq.files[0].text()));confirmar('O backup tem '+x.musicas.length+' músicas e vai substituir tudo o que está no app.','Substituir',async()=>{T.fechar();D={...x,op:D.op,dic:D.dic,ctx:D.ctx};await salvar();avisar('Backup restaurado.');ir('')})}catch{avisar('Este arquivo não é um backup válido. Nada foi alterado.')}arq.value=''}});
   const uso=h('p',{className:'fraco'});navigator.storage?.estimate?.().then(e=>uso.textContent='Espaço usado: '+(e.usage/1048576).toFixed(1).replace('.',',')+' MB');
   tela.append(topo('Ajustes',null),h('div',{className:'rolar'},
    !matchMedia('(display-mode: standalone)').matches&&!navigator.standalone&&[h('h2',{},'Instalar no iPhone'),h('p',{},'No Safari, toque em Compartilhar e depois em Adicionar à Tela de Início. Faça isso antes de adicionar músicas: o app instalado guarda os dados separado do Safari.')],
    h('h2',{},'Backup'),h('p',{},'Guarda letras, cores, tempos, playlists e palavras. Os áudios não entram.'),h('div',{className:'linha'},bt('Salvar backup',exportar,'forte'),bt('Restaurar backup',()=>arq.click())),arq,uso,
+   h('h2',{},'Tradução avaliada pelo Claude'),h('p',{},'Ao tocar numa palavra, o Claude lê a frase inteira e dá o sentido certo ali, a forma básica e a gramática. Precisa de uma chave da API do Claude, que é paga por uso e separada da assinatura. A chave fica só neste aparelho, e a letra da frase vai para a Anthropic.'),
+   h('form',{className:'linha',onsubmit(e){e.preventDefault();const v=e.target.elements[0].value.trim();D.op.claude=v;salvar();avisar(v?'Claude ligado. Toque numa palavra da letra.':'Chave apagada.')}},h('input',{type:'password',className:'cresce',value:D.op.claude||'',placeholder:'Chave da API do Claude',autocomplete:'off','aria-label':'Chave da API do Claude'}),h('button',{},'Salvar')),
    h('h2',{},'Busca automática no YouTube'),h('p',{},'Opcional. Com uma chave gratuita da YouTube Data API, basta colar o link do Apple Music: o app acha o vídeo sozinho. A chave fica só neste aparelho.'),
    h('form',{className:'linha',onsubmit(e){e.preventDefault();const v=e.target.elements[0].value.trim();D.op.yt=v;salvar();avisar(v?'Chave salva neste aparelho.':'Chave apagada.')}},h('input',{type:'password',className:'cresce',value:D.op.yt||'',placeholder:'Chave da API',autocomplete:'off','aria-label':'Chave da YouTube Data API'}),h('button',{},'Salvar')),
    h('h2',{},'Como adicionar uma música'),h('ol',{style:'padding-left:22px;margin:0'},['No Apple Music ou no YouTube, toque em Compartilhar e em Copiar link.','Aqui, toque em + Nova e em Colar link.','Espere: o app acha a letra, traduz e liga as cores.','Letra errada ou fora do tempo? Ajuste em Opções.'].map(x=>h('li',{style:'margin:8px 0'},x))),
@@ -319,10 +321,19 @@ function barraTempo(){const a=h('span',{},'0:00'),b=h('span',{},'0:00');let mexe
 // Mantém tempos e cores das frases que não mudaram.
 function juntarLinhas(antigas,os,ts){const resto=[...antigas];return os.map((o,i)=>{const n=novaLinha(o,ts[i]||''),k=resto.findIndex(l=>l.o===n.o);if(k<0)return n;const a=resto.splice(k,1)[0];n.id=a.id;n.inicio=a.inicio;n.fim=a.fim;
  if(!Object.keys(n.co).length&&!Object.keys(n.ct).length){n.co=a.co;if(a.t===n.t)n.ct=a.ct}return n})}
-function folhaPalavra(m,l,n){const termo=Texto.limpa(Texto.palavras(l.o)[n])||Texto.palavras(l.o)[n],t=h('input',{type:'text',value:traducaoDe(l,n),'aria-label':'Tradução',placeholder:'Tradução',style:'text-align:center'});
- const tem=()=>D.palavras.some(p=>p.idioma===m.idioma&&Texto.norma(p.termo)===Texto.norma(termo));T.pausar();
+function folhaPalavra(m,l,n){
+ const termo=Texto.limpa(Texto.palavras(l.o)[n])||Texto.palavras(l.o)[n],info=h('div',{className:'ctx'}),t=h('input',{type:'text',value:traducaoDe(l,n),'aria-label':'Tradução',placeholder:'Tradução',style:'text-align:center;font-size:22px;font-weight:700'});
+ const tem=()=>D.palavras.some(p=>p.idioma===m.idioma&&Texto.norma(p.termo)===Texto.norma(termo));T.pausar();let mexeu=false;t.oninput=()=>mexeu=true;
+ const mostra=c=>{const p=c.p[n];if(!mexeu&&p.aqui)t.value=p.aqui;info.replaceChildren(...[h('p',{className:'fraco',style:'text-align:center;margin:4px 0'},'Avaliada pelo Claude nesta frase'),h('p',{},p.base&&h('b',{lang:IDIOMAS[m.idioma].lang},p.base),p.base&&p.nota?' · ':'',p.nota),
+   c.t&&Texto.norma(c.t)!==Texto.norma(l.t)&&h('p',{},h('span',{className:'fraco'},'Frase: '),c.t,h('br'),bt('Usar esta tradução na música',()=>{usarTraducao(m,l,c);folha.close();desenhar()},'liso'))].filter(Boolean))};
+ const avalia=async()=>{info.replaceChildren(h('p',{className:'fraco',style:'text-align:center'},'O Claude está lendo a frase…'));try{mostra(await avaliarFrase(m,l))}catch(e){info.replaceChildren(h('p',{className:'alerta'},erroClaude(e)),bt('Tentar de novo',avalia,'largo'))}};
+ const pronta=avaliacao(m,l);
+ if(pronta)mostra(pronta);else if(D.op.claude)avalia();
+ else info.replaceChildren(bt('Perguntar ao Claude nesta frase',()=>perguntarClaude(m,l,termo),'largo'),h('p',{className:'fraco',style:'font-size:14px;text-align:center'},'Para a resposta aparecer aqui, ligue o Claude em Ajustes.'));
  const s=bt(tem()?'Já está salva':'Salvar palavra',()=>{if(!t.value.trim())return avisar('Escreva a tradução.');D.palavras.push({id:novoId(),termo,traducao:t.value.trim(),idioma:m.idioma,frase:l.o,fraseT:l.t,nivel:0,volta:Date.now()});salvar();s.textContent='Salva';s.disabled=true},'largo forte',{disabled:tem()});
- abrirFolha(h('p',{className:'termo',lang:IDIOMAS[m.idioma].lang,dir:'auto',style:'color:'+cor(l.co[n])},termo),t,bt('Ouvir',()=>falar(termo,m.idioma),'largo'),s,bt('Fechar',()=>folha.close(),'largo'))}
+ abrirFolha(h('p',{className:'termo',lang:IDIOMAS[m.idioma].lang,dir:'auto',style:'color:'+cor(l.co[n])},termo),t,info,bt('Ouvir',()=>falar(termo,m.idioma),'largo'),s,bt('Fechar',()=>folha.close(),'largo'))}
+function apagarMusica(m,depois){confirmar('Apagar “'+m.titulo+'”? A letra, as cores e o áudio saem deste aparelho. As palavras que você salvou continuam.','Apagar música',async()=>{
+ if(T.id===m.id)T.fechar();T.fila=T.fila.filter(x=>x!==m.id);D.musicas=D.musicas.filter(x=>x!==m);D.playlists.forEach(p=>p.ids=p.ids.filter(x=>x!==m.id));await gravar('audios',m.id).catch(()=>{});await salvar();depois();avisar('Música apagada.')})}
 function opcoes(m){const muda=(k,v)=>{D.op[k]=v;salvar();desenhar()},sn=[[true,'Sim'],[false,'Não']],vai=x=>bt(x[1],()=>{folha.close();ir(x[0]+'/'+m.id)},'largo');
  abrirFolha(m.fonte.tipo!=='voz'&&vai(['trocar','Trocar letra']),vai(['editar','Editar letra, tradução e áudio']),m.fonte.tipo!=='voz'&&vai(['sync','Marcar tempo das frases']),vai(['cores','Ligar cores']),
   m.fonte.tipo!=='voz'&&m.linhas.some(l=>l.inicio!=null)&&[h('h2',{},'A letra está fora do tempo?'),h('div',{className:'linha'},bt('Aparece tarde',()=>desloca(m,-.5),'cresce'),bt('Aparece cedo',()=>desloca(m,.5),'cresce'))],
@@ -331,7 +342,7 @@ function opcoes(m){const muda=(k,v)=>{D.op[k]=v;salvar();desenhar()},sn=[[true,'
   h('h2',{},'Lacunas para completar de memória'),segmentos([[0,'Não'],[25,'Poucas'],[50,'Metade'],[80,'Quase tudo']],D.op.lacunas,v=>muda('lacunas',v)),
   h('h2',{},'Velocidade'),segmentos([[.5,'0,5x'],[.75,'0,75x'],[1,'Normal']],D.op.vel,v=>{D.op.vel=v;salvar();if(T.tipo==='youtube'&&T.ytPronto)T.yt.setPlaybackRate(v);else som.playbackRate=v}),
   h('h2',{},'Repetições no treino'),segmentos([2,3,5,8].map(x=>[x,x+'x']),D.op.reps,v=>{D.op.reps=v;salvar()}),
-  h('h2',{},'Pausa para eu cantar depois da frase'),segmentos(sn,D.op.cantar,v=>{D.op.cantar=v;salvar()}),bt('Pronto',()=>folha.close(),'largo forte'))}
+  h('h2',{},'Pausa para eu cantar depois da frase'),segmentos(sn,D.op.cantar,v=>{D.op.cantar=v;salvar()}),bt('Pronto',()=>folha.close(),'largo forte'),D.op.claude&&bt('Avaliar a música toda com o Claude',()=>{folha.close();avaliarTudo(m)},'largo'),bt('Apagar música',()=>apagarMusica(m,()=>ir('')),'largo perigo'))}
 function desloca(m,d){for(const l of m.linhas){if(l.inicio!=null)l.inicio=+Math.max(0,l.inicio+d).toFixed(2);if(l.fim!=null)l.fim=+Math.max(0,l.fim+d).toFixed(2)}m.desl=+((m.desl||0)+d).toFixed(1);salvar();avisar('Letra '+(d<0?'adiantada':'atrasada')+' em meio segundo.')}
 async function exportar(){const f=new File([JSON.stringify({app:'cantolingua',musicas:D.musicas,playlists:D.playlists,palavras:D.palavras})],'cantolingua-backup.json',{type:'application/json'});
  if(navigator.canShare?.({files:[f]})&&/iP(hone|ad)/.test(navigator.userAgent)){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')avisar('Não consegui salvar o backup.')}return}

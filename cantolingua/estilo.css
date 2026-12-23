@@ -107,3 +107,4 @@ dialog .largo{width:100%;margin-top:8px}
 }
 /* no app instalado, o iPhone informa uma altura menor que a tela e deixava uma faixa vazia embaixo */
 @media (display-mode:standalone){html,body{height:100vh}}
+.ctx{margin:10px 0;overflow-wrap:anywhere}.lixo{flex:none;color:var(--fraco)!important;padding:12px 16px!important}.lixo svg{width:22px;height:22px}
