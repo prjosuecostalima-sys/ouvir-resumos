@@ -183,7 +183,7 @@ TELAS.nova=function(){
 TELAS.trocar=function(id){
  const m=musica(id);if(!m)return ir('');T.pausar();let vivo=true;
  const campo=h('input',{type:'text',className:'cresce',value:[m.artista,m.titulo].filter(Boolean).join(' '),'aria-label':'Artista e música'}),estado=h('p',{role:'status'}),lista=h('div');
- const usar=async r=>{m.linhas=linhasDaLetra(r);m.titulo=r.trackName;m.artista=r.artistName;m.idioma=acharIdioma(m.linhas.map(x=>x.o).join('\n'))||m.idioma;T.linha=-1;await salvar();ir('m/'+id);traduzirMusica(m)};
+ const usar=async r=>{delete m.manual;m.linhas=linhasDaLetra(r);m.titulo=r.trackName;m.artista=r.artistName;m.idioma=acharIdioma(m.linhas.map(x=>x.o).join('\n'))||m.idioma;T.linha=-1;await salvar();ir('m/'+id);traduzirMusica(m)};
  const busca=async()=>{lista.replaceChildren();estado.textContent='Procurando…';try{const r=await buscarLetras(campo.value,m.dur);if(!vivo)return;estado.textContent=r.length?'Toque na letra certa:':'Não achei. Mude o nome e busque de novo.';
   lista.replaceChildren(...r.map(x=>h('div',{className:'item'},bt([h('b',{},x.trackName),h('small',{},x.artistName+' · '+Texto.relogio(x.duration)+(x.syncedLyrics?'':' · sem tempo')),h('br'),h('small',{},(linhasDaLetra(x)[0]?.o||'')+'…')],()=>usar(x),'abrir'))))}catch{if(vivo)estado.textContent='O serviço de letras não respondeu. Tente de novo.'}};
  tela.append(topo('Trocar letra','m/'+id),h('div',{className:'rolar'},h('form',{className:'linha',onsubmit(e){e.preventDefault();campo.blur();busca()}},campo,h('button',{className:'forte'},'Buscar')),estado,lista));busca();
