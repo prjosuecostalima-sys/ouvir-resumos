@@ -66,30 +66,32 @@ function frase(texto,cores,idioma,{ocultas,tocar}={}){
 
 /* ===== Tocador ===== */
 const T={id:null,fila:[],tocando:false,linha:-1,suaVez:false,cont:0,url:null,yt:null,ytPronto:false,ficha:0,espera:null,ignorar:0,trava:null,mutar:null,
- get m(){return musica(this.id)},get tipo(){return this.m?this.m.fonte.tipo:null},get ls(){return this.m?this.m.linhas:[]},
+ get m(){return musica(this.id)},externo:null,pos:0,ini:0,get tipo(){return this.m?this.externo||this.m.fonte.tipo:null},get modo(){return this.tipo==='relogio'?'normal':D.op.modo},get ls(){return this.m?this.m.linhas:[]},
  async carregar(id,fila,forcar){
   if(fila)this.fila=fila;if(id===this.id&&!forcar)return;
   this.fechar();this.id=id;const ficha=++this.ficha,m=this.m;if(!m)return;
   if(m.fonte.tipo==='arquivo'){const b=await ler('audios',id);if(ficha!==this.ficha)return;
    if(b){this.url=URL.createObjectURL(b);som.src=this.url;som.load()}else avisar('O áudio desta música não está neste aparelho. Abra Editar e escolha o arquivo.')}
-  if(m.fonte.tipo==='youtube')abrirYouTube(m.fonte.ref,ficha);
+  if(m.fonte.tipo==='youtube'&&navigator.onLine)abrirYouTube(m.fonte.ref,ficha);
   mudou()},
  fechar(){this.pausar();this.ficha++;som.removeAttribute('src');som.load();if(this.url)URL.revokeObjectURL(this.url);this.url=null;
-  if(this.yt){try{this.yt.destroy()}catch{}}this.yt=null;this.ytPronto=false;$('#video').replaceChildren();this.id=null;this.linha=-1;this.cont=0},
- tempo(){return this.tipo==='youtube'?(this.ytPronto?this.yt.getCurrentTime()||0:0):som.currentTime||0},
- duracao(){const d=this.tipo==='youtube'?(this.ytPronto?this.yt.getDuration():0):som.duration;return isFinite(d)?d:0},
- fonteToca(){if(this.tipo==='youtube'){const s=this.ytPronto?this.yt.getPlayerState():-1;return s===1||s===3}return !som.paused&&!som.ended},
- acabou(){return this.tipo==='youtube'?this.ytPronto&&this.yt.getPlayerState()===0:som.ended},
- ligar(){if(this.tipo==='youtube'){if(this.ytPronto){this.yt.setPlaybackRate(D.op.vel);this.yt.playVideo()}}
+  if(this.yt){try{this.yt.destroy()}catch{}}this.yt=null;this.ytPronto=false;$('#video').replaceChildren();this.id=null;this.linha=-1;this.cont=0;this.externo=null;this.pos=0;this.ini=0},
+ // Outra origem do som: 'relogio' (toca em outro app e a letra só acompanha) ou 'voz'.
+ usar(x){const id=this.id,fila=this.fila;this.fechar();this.id=id;this.fila=fila;this.externo=x;if(x==='relogio'){const i=this.proxima(-1);if(i>=0){this.linha=i;this.pos=this.ls[i].inicio}}},
+ tempo(){return this.tipo==='relogio'?this.pos+(this.ini?(Date.now()-this.ini)/1000:0):this.tipo==='youtube'?(this.ytPronto?this.yt.getCurrentTime()||0:0):som.currentTime||0},
+ duracao(){if(this.tipo==='relogio')return this.m.dur||(this.ls.reduce((a,l)=>Math.max(a,l.inicio||0),0)+15);const d=this.tipo==='youtube'?(this.ytPronto?this.yt.getDuration():0):som.duration;return isFinite(d)?d:0},
+ fonteToca(){if(this.tipo==='relogio')return!!this.ini;if(this.tipo==='youtube'){const s=this.ytPronto?this.yt.getPlayerState():-1;return s===1||s===3}return !som.paused&&!som.ended},
+ acabou(){return this.tipo==='relogio'?this.tempo()>=this.duracao():this.tipo==='youtube'?this.ytPronto&&this.yt.getPlayerState()===0:som.ended},
+ ligar(){if(this.tipo==='relogio'){this.ini=Date.now();return}if(this.tipo==='youtube'){if(this.ytPronto){this.yt.setPlaybackRate(D.op.vel);this.yt.playVideo()}}
   else{som.playbackRate=D.op.vel;som.preservesPitch=true;som.play().catch(e=>{if(e.name!=='AbortError'){this.tocando=false;mudou();avisar('Não consegui tocar este áudio. Se ele veio do Apple Music, é protegido e não funciona aqui.')}})}},
- desligar(){if(this.tipo==='youtube'){if(this.ytPronto)this.yt.pauseVideo()}else som.pause()},
+ desligar(){if(this.tipo==='relogio'){this.pos=this.tempo();this.ini=0;return}if(this.tipo==='youtube'){if(this.ytPronto)this.yt.pauseVideo()}else som.pause()},
  alternar(){this.tocando?this.pausar():this.tocar()},
  tocar(){const m=this.m;if(!m)return;
-  if(m.fonte.tipo==='arquivo'&&!this.url)return avisar('Esta música está sem áudio. Abra Editar e escolha o arquivo.');
-  if(m.fonte.tipo==='youtube'&&!this.ytPronto)return avisar(navigator.onLine?'O vídeo ainda está carregando.':'O YouTube precisa de internet.');
-  if(m.fonte.tipo==='voz'&&!m.linhas.length)return avisar('Cole a letra em Editar primeiro.');
+  if(this.tipo==='arquivo'&&!this.url)return avisar('Esta música está sem áudio. Abra Editar e escolha o arquivo.');
+  if(this.tipo==='youtube'&&!this.ytPronto)return avisar(navigator.onLine?'O vídeo ainda está carregando.':'O YouTube precisa de internet.');
+  if(this.tipo==='voz'&&!m.linhas.length)return avisar('Cole a letra em Editar primeiro.');
   this.cancelar();this.tocando=true;this.ignorar=performance.now()+400;acordado(true);
-  m.fonte.tipo==='voz'?this.falarLinha(Math.max(0,this.linha)):this.ligar();mudou()},
+  this.tipo==='voz'?this.falarLinha(Math.max(0,this.linha)):this.ligar();mudou()},
  pausar(){this.cancelar();this.tocando=false;calar();if(this.id&&this.tipo!=='voz')this.desligar();this.ignorar=performance.now()+600;acordado(false);mudou()},
  cancelar(){clearTimeout(this.espera);this.suaVez=false},
  proxima(i){return this.ls.findIndex((l,n)=>n>i&&(this.tipo==='voz'||l.inicio!=null))},
@@ -102,21 +104,21 @@ const T={id:null,fila:[],tocando:false,linha:-1,suaVez:false,cont:0,url:null,yt:
   if(this.ls[i].inicio==null)return;this.irTempo(this.ls[i].inicio,false,i)},
  irTempo(t,quem=true,i=this.linhaEm(t)){if(quem){this.cancelar();this.cont=0}
   this.linha=i;this.ignorar=performance.now()+(this.tipo==='youtube'?450:60);
-  if(this.tipo==='youtube'){if(this.ytPronto)this.yt.seekTo(t,true)}else if(som.src)som.currentTime=t;
+  if(this.tipo==='relogio'){this.pos=t;if(this.ini)this.ini=Date.now()}else if(this.tipo==='youtube'){if(this.ytPronto)this.yt.seekTo(t,true)}else if(som.src)som.currentTime=t;
   if(this.tocando&&!this.fonteToca())this.ligar();mudou()},
  avancar(){const p=this.proxima(this.linha);p>=0?this.irLinha(p):this.outraMusica()},
  voltar(){const p=this.anterior(this.linha);p>=0?this.irLinha(p):this.tipo==='voz'?this.irLinha(0):this.irTempo(0)},
  repetir(){this.linha>=0?this.irLinha(this.linha):this.tipo==='voz'?this.irLinha(0):this.irTempo(0)},
  async outraMusica(){const i=this.fila.indexOf(this.id),carro=location.hash==='#/carro';
-  let p=i<0?null:this.fila.slice(i+1).find(x=>musica(x)&&!(carro&&musica(x).fonte.tipo==='youtube'));
+  const ext=this.externo;let p=i<0||ext==='relogio'?null:this.fila.slice(i+1).find(x=>musica(x)&&!(carro&&musica(x).fonte.tipo==='youtube'));
   if(!p){this.pausar();this.cont=0;if(this.tipo!=='voz')this.irTempo(0);this.linha=-1;mudou();return} // fim da fila: volta ao começo
-  const antigo=this.id;await this.carregar(p);
+  const antigo=this.id;await this.carregar(p);if(ext==='voz')this.usar('voz');
   if(location.hash==='#/m/'+antigo){history.replaceState(null,'','#/m/'+p);desenhar()}
   if(this.tipo==='youtube')this.aoAprontar=true;else this.tocar()},
  falarLinha(i){this.linha=i;const l=this.ls[i],ini=performance.now();if(!l)return;
   falar(l.o,this.m.idioma,()=>{if(this.tocando)this.concluiu(i,(performance.now()-ini)/1000,true)},()=>{this.tocando=false;mudou()});mudou()},
  // A frase i terminou: decide o que vem depois.
- concluiu(i,dur,corte){const modo=D.op.modo;let p=i;
+ concluiu(i,dur,corte){const modo=this.modo;let p=i;
   if(modo==='treino'&&++this.cont>=D.op.reps){this.cont=0;p=this.proxima(i)}
   if(modo==='normal')p=this.proxima(i);
   if(p<0)return this.outraMusica();
@@ -132,7 +134,7 @@ const T={id:null,fila:[],tocando:false,linha:-1,suaVez:false,cont:0,url:null,yt:
   if(toca!==this.tocando&&!this.acabou()){if(toca){this.tocando=true;acordado(true);mudou()}else{this.parado=(this.parado||0)+1;if(this.parado>40){this.parado=0;this.tocando=false;mudou()}return}}
   this.parado=0;if(!this.tocando)return;
   const t=this.tempo(),fim=this.acabou();
-  if(D.op.modo!=='normal'){
+  if(this.modo!=='normal'){
    if(this.linha<0){const i=this.linhaEm(t);if(i>=0){this.linha=i;mudou()}}
    const i=this.linha,l=this.ls[i];
    if(l&&l.inicio!=null){if(fim||t>=this.fim(i)-.04)this.concluiu(i,(this.fim(i)-l.inicio)/D.op.vel,fim);return}
@@ -205,7 +207,7 @@ const TELAS={
    !p.ids.length&&h('p',{className:'fraco'},'Ainda vazia.'),h('h2',{},'Adicionar'),fora.map(m=>cartaoM(m,()=>{p.ids.push(m.id);salvar();desenhar()},h('span',{style:'padding:16px;font-size:22px','aria-hidden':'true'},'+')))))},
 
  m(id){const m=musica(id);if(!m)return ir('');T.carregar(id,T.fila.includes(id)?null:[id]);
-  const voz=m.fonte.tipo==='voz',rev=new Set();
+  const voz=T.tipo==='voz',rel=T.tipo==='relogio',semRede=T.tipo==='youtube'&&!T.yt&&!navigator.onLine,temTempo=m.linhas.some(l=>l.inicio!=null),rev=new Set();
   const oculta=(i,n)=>D.op.lacunas>0&&(i*31+n*47+13)%100<D.op.lacunas&&!rev.has(i+'-'+n);
   const letra=h('div',{className:'rolar letra'+(D.op.so?' so':''),style:'--letra:'+(D.op.letra||34)+'px'},m.linhas.map((l,i)=>h('div',{className:'verso'},
    (voz||l.inicio!=null)&&bt('▶\uFE0E',()=>{T.irLinha(i);if(!T.tocando)T.tocar()},'ir',{'aria-label':'Ir para esta frase'}),
@@ -214,20 +216,23 @@ const TELAS={
   const vez=h('div',{className:'suavez'},'Sua vez de cantar'),play=redondo('play','Tocar',()=>T.alternar(),'play'),barra=barraTempo();
   // Tempo e modo ficam recolhidos para sobrar espaço para a letra.
   const nomes=[['normal','Normal'],['frase','Repetir frase'],['treino','Treino']],aba=bt('',()=>{D.op.painel=!D.op.painel;salvar();verPainel();ajustar()},'liso aba'),
-   dentro=h('div',{},!voz&&barra.el,segmentos(nomes,D.op.modo,v=>{D.op.modo=v;T.cont=0;salvar();verPainel()})),painel=h('div',{},aba,dentro);
-  const verPainel=()=>{dentro.hidden=!D.op.painel;aba.textContent='Modo: '+nomes.find(x=>x[0]===D.op.modo)[1]+(D.op.painel?' ▴':' ▾');aba.setAttribute('aria-expanded',String(!!D.op.painel))};verPainel();
+   dentro=h('div',{},!voz&&barra.el,!rel&&segmentos(nomes,D.op.modo,v=>{D.op.modo=v;T.cont=0;salvar();verPainel()})),painel=h('div',{},aba,dentro);
+  const verPainel=()=>{dentro.hidden=!D.op.painel;aba.textContent=(rel?'Tempo':'Modo: '+nomes.find(x=>x[0]===D.op.modo)[1])+(D.op.painel?' ▴':' ▾');aba.setAttribute('aria-expanded',String(!!D.op.painel))};verPainel();
   // Tamanho automático: a maior letra em que a frase e a tradução cabem inteiras.
-  const ajustar=()=>{if(D.op.letra||!D.op.so)return;const v=letra.querySelector('.verso.ativo');if(!v)return;
-   const corpo=v.querySelector('.corpo'),pal=[...v.querySelectorAll('.palavra')],e=getComputedStyle(letra),alt=letra.clientHeight-parseFloat(e.paddingTop)-parseFloat(e.paddingBottom)-28;
-   letra.classList.add('medir');let a=18,b=130;while(b-a>1){const x=(a+b)>>1;letra.style.setProperty('--letra',x+'px');corpo.offsetHeight<=alt&&pal.every(q=>q.offsetWidth<=corpo.clientWidth)?a=x:b=x}
-   letra.style.setProperty('--letra',a+'px');letra.classList.remove('medir')};
+  const ajustar=()=>{if(!D.op.so)return;const v=letra.querySelector('.verso.ativo');if(!v||!letra.clientHeight)return;
+   const corpo=v.querySelector('.corpo'),pal=[...v.querySelectorAll('.palavra')],e=getComputedStyle(letra),alt=letra.clientHeight-parseFloat(e.paddingTop)-parseFloat(e.paddingBottom)-28,poe=x=>letra.style.setProperty('--letra',x+'px');
+   // Um tamanho escolhido em Opções vale como máximo: se a frase não couber, a letra diminui.
+   letra.classList.add('medir');let a=11,b=(D.op.letra||130)+1;while(b-a>1){const x=(a+b)>>1;poe(x);corpo.offsetHeight<=alt&&pal.every(q=>q.offsetWidth+x*.27<=corpo.clientWidth)?a=x:b=x}
+   letra.classList.remove('medir');poe(a);while(a>11&&letra.scrollHeight>letra.clientHeight+1)poe(--a)};
+  const usa=x=>()=>{T.usar(x);desenhar()},aviso=semRede?h('div',{className:'carta',style:'margin:0 0 8px;background:var(--fundo)'},h('b',{},'Sem internet, o vídeo não toca aqui'),temTempo&&bt('Acompanhar o áudio de outro app',usa('relogio'),'largo forte'),bt('Ouvir com a voz do iPhone',usa('voz'),'largo')):
+   rel&&h('div',{},h('p',{className:'fraco',style:'text-align:center;margin:0 0 6px;font-size:15px'},'Toque a música no outro app. Aperte ▶\uFE0E quando ouvir a frase da tela.'),h('div',{className:'linha',style:'margin-bottom:6px'},bt('Letra atrasada',()=>T.irTempo(T.tempo()+.5),'cresce'),bt('Letra adiantada',()=>T.irTempo(Math.max(0,T.tempo()-.5)),'cresce')));
   const passo=!voz&&!m.linhas.some(l=>l.inicio!=null)&&m.linhas.length>0;
-  tela.append(topo(m.titulo,'',bt('Dirigir',()=>{if(m.fonte.tipo==='youtube')return avisar('O modo dirigir é só áudio, e o YouTube exige o vídeo na tela.');T.pausar();ir('carro')}),bt('Opções',()=>opcoes(m))),letra,
-   h('div',{className:'controles'},vez,traduzindo.has(id)?h('p',{id:'traduz',className:'fraco',style:'margin:2px 0;text-align:center'},traduzindo.get(id).texto):m.linhas.some(l=>!l.t)&&bt('Completar tradução',()=>{traduzirMusica(m);desenhar()},'liso'),passo&&bt('Marcar o tempo das frases para usar o loop',()=>ir('sync/'+id),'liso'),painel,
+  tela.append(topo(m.titulo,'',bt('Dirigir',()=>{if(rel)return avisar('Aqui o áudio está no outro app: use os controles dele no carro.');if(T.tipo==='youtube')return avisar('O modo dirigir é só áudio, e o YouTube exige o vídeo na tela.');T.pausar();ir('carro')}),bt('Opções',()=>opcoes(m))),letra,
+   h('div',{className:'controles'},aviso,vez,traduzindo.has(id)?h('p',{id:'traduz',className:'fraco',style:'margin:2px 0;text-align:center'},traduzindo.get(id).texto):m.linhas.some(l=>!l.t)&&bt('Completar tradução',()=>{traduzirMusica(m);desenhar()},'liso'),passo&&bt('Marcar o tempo das frases para usar o loop',()=>ir('sync/'+id),'liso'),painel,
     h('div',{className:'botoes'},redondo('antes','Frase anterior',()=>T.voltar()),redondo('repetir','Repetir a frase',()=>T.repetir()),play,redondo('depois','Próxima frase',()=>T.avancar()),redondo('pular','Próxima música',()=>T.outraMusica()))));
   let ultima=-2;const versos=[...letra.querySelectorAll('.verso')];
   aoMudar=()=>{vez.hidden=!T.suaVez;const s=T.tocando;play.replaceChildren(icone(s?'pause':'play'));play.setAttribute('aria-label',s?'Pausar':'Tocar');
-   if(T.linha!==ultima){ultima=T.linha;letra.classList.toggle('livre',ultima<0);const a=ultima<0&&D.op.so?0:ultima;versos.forEach((v,i)=>v.classList.toggle('ativo',i===a));letra.scrollTop=D.op.so?0:letra.scrollTop;ajustar();if(versos[ultima]&&!D.op.so){const v=versos[ultima];letra.scrollTo({top:v.offsetTop-letra.offsetTop-(letra.clientHeight-v.offsetHeight)/2,behavior:'smooth'})}}};
+   if(T.linha!==ultima){ultima=T.linha;letra.classList.toggle('livre',ultima<0);const a=ultima<0&&D.op.so?0:ultima;versos.forEach((v,i)=>v.classList.toggle('ativo',i===a));letra.scrollTop=D.op.so?0:letra.scrollTop;ajustar();if(versos[ultima]&&!D.op.so){const v=versos[ultima];letra.scrollTo({top:v.offsetTop-letra.offsetTop-Math.max(0,(letra.clientHeight-v.offsetHeight)/2),behavior:'smooth'})}}};
   aoTique=barra.atualizar;mudou();const ob=new ResizeObserver(ajustar);ob.observe(letra);document.fonts?.ready.then(ajustar);return()=>ob.disconnect()},
 
  carro(){if(!T.id)return ir('');const antes=D.op.modo;D.op.modo='treino';T.cont=0;
@@ -265,7 +270,7 @@ const TELAS={
     !nova&&bt('Apagar música',()=>apagarMusica(m,()=>ir('')),'perigo')))},
 
  sync(id){const m=musica(id);if(!m)return ir('');if(m.fonte.tipo==='voz'){avisar('Com a voz do aparelho não é preciso marcar tempo.');return ir('m/'+id)}
-  const filaAntes=T.id===id?T.fila:[id];T.pausar();T.carregar(id,[id]);const modo=D.op.modo;D.op.modo='normal';
+  const filaAntes=T.id===id?T.fila:[id];T.pausar();if(T.externo)T.fechar();T.carregar(id,[id]);const modo=D.op.modo;D.op.modo='normal';
   let vez=m.linhas.findIndex(l=>l.inicio==null);if(vez<0)vez=m.linhas.length;
   const lista=h('div',{className:'rolar'}),texto=h('p',{style:'font-size:22px;font-weight:700;text-align:center;margin:4px 0',dir:'auto'}),play=bt('Tocar',()=>T.alternar()),
    agora=bt('Começou agora',()=>{const t=Math.max(0,T.tempo()-.2*D.op.vel);m.linhas[vez].inicio=+t.toFixed(2);m.linhas[vez].fim=null;vez++;salvar();ver()},'agora forte'),
@@ -336,6 +341,7 @@ function apagarMusica(m,depois){confirmar('Apagar “'+m.titulo+'”? A letra, a
  if(T.id===m.id)T.fechar();T.fila=T.fila.filter(x=>x!==m.id);D.musicas=D.musicas.filter(x=>x!==m);D.playlists.forEach(p=>p.ids=p.ids.filter(x=>x!==m.id));await gravar('audios',m.id).catch(()=>{});await salvar();depois();avisar('Música apagada.')})}
 function opcoes(m){const muda=(k,v)=>{D.op[k]=v;salvar();desenhar()},sn=[[true,'Sim'],[false,'Não']],vai=x=>bt(x[1],()=>{folha.close();ir(x[0]+'/'+m.id)},'largo');
  abrirFolha(m.fonte.tipo!=='voz'&&vai(['trocar','Trocar letra']),vai(['editar','Editar letra, tradução e áudio']),m.fonte.tipo!=='voz'&&vai(['sync','Marcar tempo das frases']),vai(['cores','Ligar cores']),
+  m.fonte.tipo==='youtube'&&[h('h2',{},'De onde vem o som'),segmentos([['','Vídeo'],...(m.linhas.some(l=>l.inicio!=null)?[['relogio','Outro app']]:[]),['voz','Voz do iPhone']],T.externo||'',v=>{folha.close();if(v)T.usar(v);else T.fechar();desenhar()}),h('p',{className:'fraco',style:'font-size:14px'},'“Outro app” funciona sem internet: a música baixada toca no YouTube ou no Apple Music, e a letra acompanha aqui.')],
   m.fonte.tipo!=='voz'&&m.linhas.some(l=>l.inicio!=null)&&[h('h2',{},'A letra está fora do tempo?'),h('div',{className:'linha'},bt('Aparece tarde',()=>desloca(m,-.5),'cresce'),bt('Aparece cedo',()=>desloca(m,.5),'cresce'))],
   h('h2',{},'Tamanho da letra'),segmentos([[0,'Auto'],[26,'P'],[34,'M'],[46,'G'],[62,'GG'],[84,'Máx.']],D.op.letra,v=>{if(!v)D.op.so=true;muda('letra',v)}),
   h('h2',{},'Só a frase atual'),segmentos(sn,D.op.so,v=>muda('so',v)),h('h2',{},'Mostrar tradução'),segmentos(sn,D.op.traducao,v=>muda('traducao',v)),
@@ -359,8 +365,9 @@ function desenhar(){
  tela.replaceChildren();
  const abas=[['','Músicas'],['playlists','Playlists'],['palavras','Palavras'],['ajustes','Ajustes']],raiz=abas.some(a=>a[0]===nome);
  $('#abas').hidden=!raiz;$('#abas').replaceChildren(...abas.map(([a,n])=>h('a',{href:'#/'+a,'aria-current':a===nome?'page':null},n)));
- $('#video').hidden=!((nome==='m'||nome==='sync')&&musica(id)?.fonte.tipo==='youtube');document.body.classList.toggle('comvideo',!$('#video').hidden);
+ $('#video').hidden=!((nome==='m'||nome==='sync')&&musica(id)?.fonte.tipo==='youtube'&&(navigator.onLine||T.yt)&&!(nome==='m'&&T.id===id&&T.externo));document.body.classList.toggle('comvideo',!$('#video').hidden);
  sair=f(id)||null}
+for(const x of['online','offline'])window.addEventListener(x,()=>{const[n,id]=location.hash.replace(/^#\/?/,'').split('/');if(n==='m'&&musica(id)?.fonte.tipo==='youtube'&&!T.tocando&&!T.externo&&!folha.open){if(x==='online')T.fechar();desenhar()}});
 window.addEventListener('hashchange',()=>{if(folha.open)folha.close();desenhar()});
 
 document.addEventListener('DOMContentLoaded',async()=>{

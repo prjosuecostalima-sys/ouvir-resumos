@@ -2,6 +2,7 @@
 --cima:env(safe-area-inset-top,0px);--baixo:env(safe-area-inset-bottom,0px);--lado:max(16px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px))}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{margin:0;height:100%;background:var(--fundo);color:var(--texto);font:17px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
 body{display:flex;flex-direction:column;height:100dvh;padding-top:var(--cima);overflow:hidden}
 button,input,select,textarea{font:inherit;color:inherit}
