@@ -44,18 +44,18 @@ async function chamarClaude(m,l,k){
 // O que o Claude ensinou também melhora as cores.
 function aprender(m,l,c){D.dic??={};Texto.palavras(l.o).forEach((o,i)=>{const a=c.p[i].aqui.replace(/[()]/g,'').toLowerCase().trim();if(!a)return;const k=m.idioma+'_'+Texto.norma(o);D.dic[k]=[...new Set([a,...(D.dic[k]||[])])].slice(0,12)})}
 function usarTraducao(m,l,c){aprender(m,l,c);for(const x of m.linhas)if(x.o===l.o){x.t=c.t;x.co={};x.ct={}}colorirMusica(m);salvar()}
-function erroClaude(e){
+function erroClaude(e,acao='avaliar'){
  if(e.status===401||e.status===403)return'A chave do Claude não foi aceita. Confira em Ajustes.';
  if(e.status===400&&/credit|billing/i.test(e.tipo))return'A conta da API está sem créditos.';
  if(e.status===429)return'Muitos pedidos ao Claude agora. Espere um minuto.';
  if(e.status===529||e.status>=500)return'O Claude está ocupado. Tente daqui a pouco.';
- if(e.status)return'O Claude não conseguiu avaliar esta frase.';
+ if(e.status)returnacao==='traduzir'?'O Claude não conseguiu traduzir esta letra.':'O Claude não conseguiu avaliar esta frase.';
  return navigator.onLine?'O Claude não respondeu. Tente de novo.':'Sem internet. As frases já avaliadas continuam funcionando.'}
 let avaliando=false;
-async function avaliarTudo(m,traduz){
+async function avaliarTudo(m){
  if(avaliando)return avisar('O Claude já está avaliando uma música.');avaliando=true;
- const f=[...new Map(m.linhas.map(l=>[l.o,l])).values()].filter(l=>traduz?!l.t:!avaliacao(m,l));let n=0,erro=null,i=0;if(f.length)avisar('Avaliando '+f.length+' frases. Pode continuar usando o app.');
- await Promise.all([0,1].map(async()=>{while(i<f.length&&!erro){const l=f[i++];try{const c=await avaliarFrase(m,l);if(traduz)for(const x of m.linhas)if(x.o===l.o&&!x.t)x.t=c.t;n++}catch(e){if(e.status!=='recusa')erro=e}}}));
+ const f=[...new Map(m.linhas.map(l=>[l.o,l])).values()].filter(l=>!avaliacao(m,l));let n=0,erro=null,i=0;if(f.length)avisar('Avaliando '+f.length+' frases. Pode continuar usando o app.');
+ await Promise.all([0,1].map(async()=>{while(i<f.length&&!erro){const l=f[i++];try{await avaliarFrase(m,l);n++}catch(e){if(e.status!=='recusa')erro=e}}}));
  avaliando=false;colorirMusica(m);await salvar();if(location.hash==='#/m/'+m.id&&!folha.open)desenhar();avisar(erro?n+' frases avaliadas. '+erroClaude(erro):'Pronto: a música está avaliada e funciona offline.')}
 // Sem chave: abre a conversa do Claude com a pergunta pronta.
 async function perguntarClaude(m,l,termo){
