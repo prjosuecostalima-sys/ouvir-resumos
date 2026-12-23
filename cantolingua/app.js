@@ -329,14 +329,31 @@ const TELAS={
   tela.append(topo('Ajustes',null),h('div',{className:'rolar'},
    !matchMedia('(display-mode: standalone)').matches&&!navigator.standalone&&[h('h2',{},'Instalar no iPhone'),h('p',{},'No Safari, toque em Compartilhar e depois em Adicionar à Tela de Início. Faça isso antes de adicionar músicas: o app instalado guarda os dados separado do Safari.')],
    h('h2',{},'Backup'),h('p',{},'Guarda letras, cores, tempos, playlists e palavras. Os áudios não entram.'),h('div',{className:'linha'},bt('Salvar backup',exportar,'forte'),bt('Restaurar backup',()=>arq.click())),arq,uso,
-   h('h2',{},'Tradução avaliada pelo Claude'),h('p',{},'Ao tocar numa palavra, o Claude lê a frase inteira e dá o sentido certo ali, a forma básica e a gramática. Precisa de uma chave da API do Claude, que é paga por uso e separada da assinatura. A chave fica só neste aparelho, e a letra da frase vai para a Anthropic.'),
-   h('form',{className:'linha',onsubmit(e){e.preventDefault();const v=e.target.elements[0].value.trim();D.op.claude=v;salvar();avisar(v?'Claude ligado. Toque numa palavra da letra.':'Chave apagada.')}},h('input',{type:'password',className:'cresce',value:D.op.claude||'',placeholder:'Chave da API do Claude',autocomplete:'off','aria-label':'Chave da API do Claude'}),h('button',{},'Salvar')),
+   h('h2',{},'Tradução avaliada pelo Claude'),h('p',{},'Ao tocar numa palavra, o Claude lê a frase inteira e dá o sentido certo ali, a forma básica e a gramática. Precisa de uma chave da API do Claude, criada por você em platform.claude.com. É paga por uso, separada da assinatura, e começa com sk-ant-. Sem ela, use “Perguntar ao Claude” ao tocar numa palavra. A chave fica só neste aparelho, e a letra da frase vai para a Anthropic.'),
+   campoChave('claude'),
    h('h2',{},'Achar o vídeo sozinho'),h('p',{},'Com um link do Apple Music, o app já procura o vídeo em bases abertas, que só têm parte das músicas. Com uma chave gratuita do YouTube, ele procura em todo o YouTube. Faça uma vez só:'),
    h('ol',{style:'padding-left:22px;margin:0'},h('li',{},h('a',{href:'https://console.cloud.google.com/apis/library/youtube.googleapis.com',target:'_blank',rel:'noopener',style:'color:var(--acao)'},'Abra esta página do Google'),', crie um projeto se ele pedir e toque em Ativar.'),h('li',{},h('a',{href:'https://console.cloud.google.com/apis/credentials',target:'_blank',rel:'noopener',style:'color:var(--acao)'},'Abra as credenciais'),', toque em Criar credenciais e em Chave de API.'),h('li',{},'Copie a chave e cole aqui. Ela fica só neste aparelho.')),h('br'),
-   h('form',{className:'linha',onsubmit(e){e.preventDefault();const v=e.target.elements[0].value.trim();D.op.yt=v;salvar();avisar(v?'Chave salva neste aparelho.':'Chave apagada.')}},h('input',{type:'password',className:'cresce',value:D.op.yt||'',placeholder:'Chave da API',autocomplete:'off','aria-label':'Chave da YouTube Data API'}),h('button',{},'Salvar')),
+   campoChave('yt'),
    h('h2',{},'Como adicionar uma música'),h('ol',{style:'padding-left:22px;margin:0'},['No Apple Music ou no YouTube, toque em Compartilhar e em Copiar link.','Aqui, toque em + Nova e em Colar link.','Espere: o app acha a letra, traduz e liga as cores.','Letra errada ou fora do tempo? Ajuste em Opções.'].map(x=>h('li',{style:'margin:8px 0'},x))),
    h('h2',{},'Cores já prontas'),h('p',{},'Você pode numerar as palavras ao colar: Stille{1} Nacht{2} na letra e Noite{2} silenciosa{1} na tradução. Números iguais recebem a mesma cor.')))}
 };
+// Chaves: guardar, conferir e apagar. Percebe quando a chave colada é do outro serviço.
+const CHAVES={claude:{nome:'Chave da API do Claude',ok:v=>/^sk-ant-/.test(v),erro:'A chave do Claude começa com sk-ant-. Esta não é uma chave do Claude.',
+  testar:async v=>{const r=await fetch('https://api.anthropic.com/v1/models?limit=1',{headers:{'x-api-key':v,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}});return r.status}},
+ yt:{nome:'Chave da YouTube Data API',ok:v=>v.length>20&&!/^sk-|\s|^https?:/.test(v),erro:'Isto não parece uma chave do YouTube. Copie de novo em Show key.',
+  testar:async v=>{const r=await fetch('https://www.googleapis.com/youtube/v3/videos?part=id&id=M7lc1UVf-VE&key='+encodeURIComponent(v));return r.status}}};
+function campoChave(k){
+ const c=CHAVES[k],caixa=h('div',{className:'carta'}),guarda=v=>{D.op[k]=v;salvar();ver()};
+ const confere=async()=>{const p=caixa.querySelector('[role=status]');p.textContent='Conferindo…';try{const s=await c.testar(D.op[k]);p.textContent=s===200?'✓ A chave funciona.':s===429?'A chave é válida, mas chegou ao limite de uso.':k==='yt'?'O Google recusou a chave. Se você acabou de criar, espere 5 minutos. Depois confira o endereço do site e se a YouTube Data API está marcada.':'O Claude recusou a chave. Crie outra em platform.claude.com.'}catch{p.textContent=navigator.onLine?'Não consegui conferir agora.':'Sem internet para conferir.'}};
+ const tenta=v=>{v=v.trim();if(!v)return avisar('Cole a chave primeiro.');
+  const outra=k==='claude'?'yt':'claude',ehOutra=k==='claude'?/^AIza/.test(v):/^sk-ant-/.test(v);
+  if(ehOutra){D.op[outra]=v;salvar();desenhar();return avisar('Esta é a chave do '+(outra==='yt'?'YouTube':'Claude')+'. Guardei no lugar certo.')}
+  if(!c.ok(v))return avisar(c.erro);guarda(v);confere()};
+ function ver(){const v=D.op[k];
+  if(v){caixa.replaceChildren(h('b',{},'Chave salva: ••••'+v.slice(-4)),h('p',{role:'status',className:'fraco'}),h('div',{className:'linha'},bt('Conferir',confere,'cresce'),bt('Apagar chave',()=>{guarda('');avisar('Chave apagada deste aparelho.')},'cresce perigo')));return}
+  const i=h('input',{type:'text',placeholder:'Cole a chave aqui','aria-label':c.nome,autocomplete:'off',autocapitalize:'off',autocorrect:'off',spellcheck:false});
+  caixa.replaceChildren(h('form',{onsubmit(e){e.preventDefault();tenta(i.value)}},i,h('div',{className:'linha',style:'margin-top:8px'},bt('Colar',async()=>{try{tenta(await navigator.clipboard.readText())}catch{i.focus();avisar('Segure o dedo no campo e toque em Colar.')}},'cresce forte'),h('button',{className:'cresce'},'Salvar'))))}
+ ver();return caixa}
 function filtro(){const f=(v,n)=>bt(n,()=>{D.op.filtro=v;salvar();desenhar()},'',{'aria-pressed':String(D.op.filtro===v)});return h('div',{className:'chips'},f('','Todos'),Object.entries(IDIOMAS).map(([k,v])=>f(k,v.nome)))}
 function abrirMusica(id,fila){T.fila=fila;ir('m/'+id)}
 function barraTempo(){const a=h('span',{},'0:00'),b=h('span',{},'0:00');let mexe=false;
@@ -390,7 +407,7 @@ for(const x of['online','offline'])window.addEventListener(x,()=>{const[n,id]=lo
 window.addEventListener('hashchange',()=>{if(folha.open)folha.close();desenhar()});
 
 document.addEventListener('DOMContentLoaded',async()=>{
- try{await abrirBanco();const g=await ler('dados','tudo');if(g)D=g;else D.musicas=exemplos();if(g&&!D.op.tela){delete D.op.letra;delete D.op.so}D.op={...PADRAO,...D.op};await salvar()}
+ try{await abrirBanco();const g=await ler('dados','tudo');if(g)D=g;else D.musicas=exemplos();if(g&&!D.op.tela){delete D.op.letra;delete D.op.so}D.op={...PADRAO,...D.op};if(D.op.claude&&!CHAVES.claude.ok(D.op.claude)){if(/^AIza/.test(D.op.claude)&&!D.op.yt)D.op.yt=D.op.claude;D.op.claude=''}await salvar()}
  catch{D.musicas=exemplos();D.op={...PADRAO};avisar('Este navegador não deixou guardar dados. Saia da navegação privada.')}
  desenhar();navigator.storage?.persist?.().catch(()=>{});
  if('serviceWorker'in navigator&&location.protocol!=='file:'){
