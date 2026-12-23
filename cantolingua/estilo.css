@@ -92,3 +92,18 @@ dialog .largo{width:100%;margin-top:8px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 .carta{background:var(--carta);border-radius:16px;padding:16px;margin:12px 0}.largo{width:100%;margin-top:8px}.botao{display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:14px;background:var(--carta2);color:var(--texto);text-decoration:none;font-weight:600;padding:8px 16px}
+/* vídeo pequeno no canto (200x200 é o mínimo que o YouTube permite) */
+.comvideo #video{position:absolute;top:var(--cima);left:max(8px,env(safe-area-inset-left,0px));width:200px;height:200px;min-height:0;max-width:none;margin:0;z-index:1;border-radius:14px;overflow:hidden}
+.comvideo .topo{margin-left:208px;min-height:208px;padding:4px 12px;flex-direction:column;align-items:stretch;justify-content:center;gap:6px}
+.comvideo .topo h1{flex:none;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.comvideo .topo .liso{text-align:start}
+.aba{display:block;margin:0 auto;min-height:36px;padding:2px 12px;font-size:15px}
+.medir .palavra{white-space:nowrap;max-width:none;overflow-wrap:normal}
+.so{padding-block:0}
+@media (orientation:landscape) and (max-height:520px){
+ .comvideo #tela{margin-left:calc(max(8px,env(safe-area-inset-left,0px)) + 200px)}
+ .comvideo .topo{margin-left:0;min-height:50px;flex-direction:row;align-items:center}
+ .comvideo .topo h1{flex:1;-webkit-line-clamp:1}
+}
+/* no app instalado, o iPhone informa uma altura menor que a tela e deixava uma faixa vazia embaixo */
+@media (display-mode:standalone){html,body{height:100vh}}
