@@ -207,9 +207,9 @@ const TELAS={
    !p.ids.length&&h('p',{className:'fraco'},'Ainda vazia.'),h('h2',{},'Adicionar'),fora.map(m=>cartaoM(m,()=>{p.ids.push(m.id);salvar();desenhar()},h('span',{style:'padding:16px;font-size:22px','aria-hidden':'true'},'+')))))},
 
  m(id){const m=musica(id);if(!m)return ir('');T.carregar(id,T.fila.includes(id)?null:[id]);
-  const voz=T.tipo==='voz',rel=T.tipo==='relogio',semRede=T.tipo==='youtube'&&!T.yt&&!navigator.onLine,temTempo=m.linhas.some(l=>l.inicio!=null),rev=new Set();
+  const voz=T.tipo==='voz',rel=T.tipo==='relogio',semRede=T.tipo==='youtube'&&!T.yt&&!navigator.onLine,temTempo=m.linhas.some(l=>l.inicio!=null),so=D.op.so&&(voz||temTempo),rev=new Set();
   const oculta=(i,n)=>D.op.lacunas>0&&(i*31+n*47+13)%100<D.op.lacunas&&!rev.has(i+'-'+n);
-  const letra=h('div',{className:'rolar letra'+(D.op.so?' so':''),style:'--letra:'+(D.op.letra||34)+'px'},m.linhas.map((l,i)=>h('div',{className:'verso'},
+  const letra=h('div',{className:'rolar letra'+(so?' so':''),style:'--letra:'+(D.op.letra||34)+'px'},m.linhas.map((l,i)=>h('div',{className:'verso'},
    (voz||l.inicio!=null)&&bt('▶\uFE0E',()=>{T.irLinha(i);if(!T.tocando)T.tocar()},'ir',{'aria-label':'Ir para esta frase'}),
    h('div',{className:'corpo'},h('div',{className:'original'},frase(l.o,l.co,m.idioma,{ocultas:n=>oculta(i,n),tocar(n,el){if(el.classList.contains('oculta')){rev.add(i+'-'+n);el.classList.remove('oculta');el.removeAttribute('aria-label')}else folhaPalavra(m,l,n)}})),
     D.op.traducao&&h('div',{className:'traducao'},frase(l.t,l.ct))))),!m.linhas.length&&h('p',{className:'vazio'},'Sem letra. Abra Opções e toque em Editar.'));
@@ -219,7 +219,7 @@ const TELAS={
    dentro=h('div',{},!voz&&barra.el,!rel&&segmentos(nomes,D.op.modo,v=>{D.op.modo=v;T.cont=0;salvar();verPainel()})),painel=h('div',{},aba,dentro);
   const verPainel=()=>{dentro.hidden=!D.op.painel;aba.textContent=(rel?'Tempo':'Modo: '+nomes.find(x=>x[0]===D.op.modo)[1])+(D.op.painel?' ▴':' ▾');aba.setAttribute('aria-expanded',String(!!D.op.painel))};verPainel();
   // Tamanho automático: a maior letra em que a frase e a tradução cabem inteiras.
-  const ajustar=()=>{if(!D.op.so)return;const v=letra.querySelector('.verso.ativo');if(!v||!letra.clientHeight)return;
+  const ajustar=()=>{if(!so)return;const v=letra.querySelector('.verso.ativo');if(!v||!letra.clientHeight)return;
    const corpo=v.querySelector('.corpo'),pal=[...v.querySelectorAll('.palavra')],e=getComputedStyle(letra),alt=letra.clientHeight-parseFloat(e.paddingTop)-parseFloat(e.paddingBottom)-28,poe=x=>letra.style.setProperty('--letra',x+'px');
    // Um tamanho escolhido em Opções vale como máximo: se a frase não couber, a letra diminui.
    letra.classList.add('medir');let a=11,b=(D.op.letra||130)+1;while(b-a>1){const x=(a+b)>>1;poe(x);corpo.offsetHeight<=alt&&pal.every(q=>q.offsetWidth+x*.27<=corpo.clientWidth)?a=x:b=x}
@@ -232,7 +232,7 @@ const TELAS={
     h('div',{className:'botoes'},redondo('antes','Frase anterior',()=>T.voltar()),redondo('repetir','Repetir a frase',()=>T.repetir()),play,redondo('depois','Próxima frase',()=>T.avancar()),redondo('pular','Próxima música',()=>T.outraMusica()))));
   let ultima=-2;const versos=[...letra.querySelectorAll('.verso')];
   aoMudar=()=>{vez.hidden=!T.suaVez;const s=T.tocando;play.replaceChildren(icone(s?'pause':'play'));play.setAttribute('aria-label',s?'Pausar':'Tocar');
-   if(T.linha!==ultima){ultima=T.linha;letra.classList.toggle('livre',ultima<0);const a=ultima<0&&D.op.so?0:ultima;versos.forEach((v,i)=>v.classList.toggle('ativo',i===a));letra.scrollTop=D.op.so?0:letra.scrollTop;ajustar();if(versos[ultima]&&!D.op.so){const v=versos[ultima];letra.scrollTo({top:v.offsetTop-letra.offsetTop-Math.max(0,(letra.clientHeight-v.offsetHeight)/2),behavior:'smooth'})}}};
+   if(T.linha!==ultima){ultima=T.linha;letra.classList.toggle('livre',ultima<0);const a=ultima<0&&so?0:ultima;versos.forEach((v,i)=>v.classList.toggle('ativo',i===a));letra.scrollTop=so?0:letra.scrollTop;ajustar();if(versos[ultima]&&!so){const v=versos[ultima];letra.scrollTo({top:v.offsetTop-letra.offsetTop-Math.max(0,(letra.clientHeight-v.offsetHeight)/2),behavior:'smooth'})}}};
   aoTique=barra.atualizar;mudou();const ob=new ResizeObserver(ajustar);ob.observe(letra);document.fonts?.ready.then(ajustar);return()=>ob.disconnect()},
 
  carro(){if(!T.id)return ir('');const antes=D.op.modo;D.op.modo='treino';T.cont=0;
@@ -252,6 +252,7 @@ const TELAS={
    arq=h('input',{type:'file',accept:'audio/*,.mp3,.m4a,.aac,.wav',hidden:true,onchange(){const f=arq.files[0];if(!f)return;arquivo=f;fonte={tipo:'arquivo',ref:'',nome:f.name};if(!ti.value)ti.value=f.name.replace(/\.[^.]+$/,'');ver()}});
   const ver=()=>{qual.textContent=FONTES[fonte.tipo]+(fonte.nome?': '+fonte.nome:'');const a=Texto.linhas(o.value).length,b=Texto.linhas(t.value).length;cont.className=a===b||!b?'fraco':'alerta';cont.textContent=!b?'Sem tradução: o app pode traduzir depois de salvar.':a===b?a+' frases alinhadas.':'A letra tem '+a+' linhas e a tradução tem '+b+'. Precisam ter o mesmo número.'};
   o.oninput=t.oninput=ver;ver();
+  const fotos=h('div',{},bt('Ler a letra de fotos',()=>fotos.replaceChildren(leitorFotos({idioma:idi.value,botao:'Usar este texto',aoTerminar:(l,i)=>{o.value=l.map(x=>x.o).join('\n');t.value=l.every(x=>x.t)?l.map(x=>x.t).join('\n'):'';idi.value=i;ver();fotos.replaceChildren();avisar('Texto pronto. Toque em Salvar.')}})),'largo'));
   const campo=(n,e)=>h('label',{className:'campo'},h('span',{},n),e);
   tela.append(topo(nova?'Nova música':'Editar',nova?'':'m/'+id,bt('Salvar',async()=>{
     if(!ti.value.trim())return avisar('Dê um título à música.');
@@ -266,7 +267,7 @@ const TELAS={
     h('div',{className:'linha'},bt('Escolher arquivo',()=>arq.click()),bt('Usar a voz do aparelho',()=>{fonte={tipo:'voz',ref:'',nome:''};arquivo=null;ver()})),arq,
     h('div',{className:'linha',style:'margin-top:8px'},link,bt('Usar link',()=>{const y=Texto.youtube(link.value);if(!y)return avisar('Não reconheci este link do YouTube.');fonte={tipo:'youtube',ref:y,nome:''};arquivo=null;link.value='';ver()})),
     h('p',{className:'fraco'},'Arquivo e voz funcionam offline. YouTube precisa de internet.'),
-    campo('Letra original, uma frase por linha',o),campo('Tradução em português, na mesma ordem',t),cont,
+    fotos,campo('Letra original, uma frase por linha',o),campo('Tradução em português, na mesma ordem',t),cont,
     !nova&&bt('Apagar música',()=>apagarMusica(m,()=>ir('')),'perigo')))},
 
  sync(id){const m=musica(id);if(!m)return ir('');if(m.fonte.tipo==='voz'){avisar('Com a voz do aparelho não é preciso marcar tempo.');return ir('m/'+id)}

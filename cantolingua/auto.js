@@ -131,7 +131,13 @@ TELAS.nova=function(){
  const colarLetra=async titulo=>{let x='';try{x=await navigator.clipboard.readText()}catch{}
   if(Texto.linhas(x).length<3||/^https?:/i.test(x.trim())){avisar('Copie a letra primeiro. Ou cole aqui na tela de edição.');return guardar(criar([],titulo,''),'editar')}
   const m=criar(separarColada(x),titulo,'');m.idioma=acharIdioma(m.linhas.map(l=>l.o).join('\n'))||m.idioma;m.dur=dur;colorirMusica(m);await guardar(m,'m');if(m.linhas.some(l=>!l.t))traduzirMusica(m)};
- const mao=titulo=>h('div',{className:'carta'},h('b',{},'Não é nenhuma dessas?'),h('p',{className:'fraco'},'Abra a busca, copie a letra (pode ser com a tradução), volte e toque em Colar.'),h('a',{className:'botao',href:'https://www.google.com/search?q='+encodeURIComponent(titulo.replace(/ - /g,' ')+' letra'),target:'_blank',rel:'noopener'},'1. Procurar a letra na internet'),bt('2. Colar a letra copiada',()=>colarLetra(titulo),'largo forte'));
+ // Fotos com pedaços da letra: lê, junta e segue o mesmo caminho.
+ const lerFotos=(titulo='')=>{vez++;estado.textContent='';const ti=h('input',{type:'text',value:titulo,placeholder:'Nome da música','aria-label':'Nome da música'}),li=h('input',{type:'url',placeholder:'Link do YouTube (opcional)','aria-label':'Link do YouTube'});
+  lista.replaceChildren(leitorFotos({idioma:D.op.filtro||'',botao:'Montar a música',extra:h('div',{style:'display:grid;gap:8px;margin:10px 0'},ti,fonte.tipo==='voz'&&!arquivo&&li),aoTerminar:async(linhas,idioma)=>{
+   if(!ti.value.trim()){ti.focus();return avisar('Dê um nome à música.')}
+   if(li.value.trim()){const y=Texto.youtube(li.value);if(!y)return avisar('Não reconheci este link do YouTube.');fonte={tipo:'youtube',ref:y,nome:''}}
+   const m=criar(linhas.map(l=>novaLinha(l.o,l.t)),ti.value.trim(),apple?apple.artista:'',idioma);m.dur=dur;D.op.pend=null;colorirMusica(m);await guardar(m,'m');traduzirMusica(m)}}));lista.scrollIntoView({block:'start'})};
+ const mao=titulo=>h('div',{className:'carta'},h('b',{},'Não é nenhuma dessas?'),h('p',{className:'fraco'},'Abra a busca, copie a letra (pode ser com a tradução), volte e toque em Colar.'),h('a',{className:'botao',href:'https://www.google.com/search?q='+encodeURIComponent(titulo.replace(/ - /g,' ')+' letra'),target:'_blank',rel:'noopener'},'1. Procurar a letra na internet'),bt('2. Colar a letra copiada',()=>colarLetra(titulo),'largo forte'),bt('Não dá para copiar? Ler de fotos',()=>lerFotos(titulo),'largo'));
  async function buscar(texto,sozinho,canal=''){const eu=++vez;lista.replaceChildren();estado.textContent='Procurando a letra…';
   try{const r=await buscarLetras(texto,dur,canal);if(!vivo||eu!==vez)return;
    if(sozinho&&r.length&&serve(r[0],texto,dur)){estado.textContent='Montando a música…';await escolher(r[0]);avisar('Pronto: '+r[0].trackName+', '+r[0].artistName+'. Se a letra não for esta, toque em Opções e Trocar letra.');return}
@@ -167,7 +173,7 @@ TELAS.nova=function(){
  function enviar(){const v=campo.value.trim();if(!v)return campo.focus();const a=linkApple(v);if(a)return usarApple(a);const y=Texto.youtube(v);if(y)usarLink(y);else if(/^https?:/i.test(v))avisar('Use um link do Apple Music ou do YouTube.');else{apple=null;D.op.pend=null;buscar(v)}}
  const colar=async()=>{try{const v=(await navigator.clipboard.readText()).trim();if(!v)throw 0;campo.value=v.slice(0,300);enviar()}catch{campo.focus();avisar('Segure o dedo no campo e toque em Colar.')}};
  tela.append(topo('Nova música',''),h('div',{className:'rolar'},
-  bt('Colar link',colar,'agora forte'),h('p',{className:'fraco',style:'text-align:center'},'Do Apple Music ou do YouTube'),bt('Escolher arquivo de áudio',()=>arq.click(),'agora'),arq,
+  bt('Colar link',colar,'agora forte'),h('p',{className:'fraco',style:'text-align:center'},'Do Apple Music ou do YouTube'),bt('Escolher arquivo de áudio',()=>arq.click(),'agora'),arq,bt('Ler a letra de fotos',()=>lerFotos(),'agora'),
   h('form',{className:'linha',style:'margin-top:16px',onsubmit(e){e.preventDefault();campo.blur();enviar()}},campo,h('button',{className:'forte'},'Buscar')),
   estado,lista,h('p',{className:'fraco',style:'font-size:14px;margin-top:24px'},'O app busca a letra, traduz e liga as cores. Para isso, o nome da música vai para serviços de letras (LRCLIB, Lyrics.ovh) e para o iTunes, o link pode ir para o Noembed, e a letra vai para o tradutor MyMemory.')));
  if(D.op.pend&&Date.now()-D.op.pend.quando<36e5){apple=D.op.pend;faltaVideo()}
