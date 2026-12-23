@@ -23,8 +23,16 @@ class TikTokPlayer{
 async function idTikTok(x){if(x.id)return x.id;try{const r=await pegar('https://www.tiktok.com/oembed?url='+encodeURIComponent(x.url),12000);return String(r.embed_product_id||'').match(/^\d+$/)?.[0]||''}catch{return''}}
 
 /* ----- transcrever ----- */
-async function somDoArquivo(b){const A=window.AudioContext||window.webkitAudioContext,c=new A({sampleRate:16000});
- try{const d=await c.decodeAudioData(await b.arrayBuffer()),n=d.numberOfChannels,r=new Float32Array(d.length);for(let k=0;k<n;k++){const x=d.getChannelData(k);for(let i=0;i<r.length;i++)r[i]+=x[i]/n}return{som:r,dur:d.duration}}finally{c.close?.()}}
+// Abre o som de um arquivo. Em vídeos, separa antes a faixa de áudio: o Safari não abre o .mov inteiro.
+async function decodificar(b){const dados=await b.arrayBuffer(),A=window.AudioContext||window.webkitAudioContext;let c;try{c=new A({sampleRate:16000})}catch{c=new A()}
+ try{const d=await new Promise((ok,no)=>{const p=c.decodeAudioData(dados,ok,e=>no(e||Error('decode')));p?.then?.(ok,no)}),n=d.numberOfChannels,m=new Float32Array(d.length);for(let k=0;k<n;k++){const x=d.getChannelData(k);for(let i=0;i<m.length;i++)m[i]+=x[i]/n}
+  if(!m.length)throw Error('vazio');if(d.sampleRate===16000)return{som:m,dur:d.duration};
+  const f=d.sampleRate/16000,r=new Float32Array(Math.floor(m.length/f));for(let i=0;i<r.length;i++){const a=Math.floor(i*f),z=Math.max(a+1,Math.min(m.length,Math.floor((i+1)*f)));let t=0;for(let k=a;k<z;k++)t+=m[k];r[i]=t/(z-a)}return{som:r,dur:d.duration}}finally{c.close?.()}}
+async function somDoArquivo(b){
+ let faixa=null;const erros=[];try{faixa=await Som.extrair(b)}catch(e){erros.push('faixa '+(e.name||e))}
+ const m4a=faixa&&Som.m4a(faixa),op=[['m4a',m4a],['aac',faixa&&Som.adts(faixa)],['original',b.size<3e8?b:null]];
+ for(const[n,x]of op)if(x)try{return{...await decodificar(x),leve:m4a||null}}catch(e){erros.push(n+' '+(e?.name||e))}
+ throw Object.assign(Error('som'),{detalhe:erros.join(', ')+' · '+(b.type||'sem tipo')+' · '+(b.size/1048576).toFixed(1).replace('.',',')+' MB'})}
 let ouvinte=null;
 function transcrever(som,idioma,aviso){return new Promise((ok,no)=>{ouvinte?.terminate();const w=ouvinte=new Worker('voz.js',{type:'module'}),fim=()=>{w.terminate();if(ouvinte===w)ouvinte=null};
  w.onerror=e=>{fim();no(Error(e.message||'worker'))};
@@ -58,13 +66,13 @@ TELAS.video=function(){
   classificar(m);D.musicas.push(m);D.op.pendV=null;await salvar();T.fila=[m.id];ir('m/'+m.id);if(m.linhas.some(l=>!l.t))traduzirMusica(m);else colorirMusica(m);if(semTempo)avisar('Passe as frases enquanto o vídeo toca: o app aprende o tempo.')}
  async function ouvir(){
   if(!temLingua()||lendo)return;lendo=true;acordado(true);const aviso=t=>{if(vivo)estado.textContent=t};
-  try{aviso('Abrindo o som…');let s;try{s=await somDoArquivo(arquivo)}catch{throw Error('som')}
-   if(s.dur>1200)throw Error('longo');const l=frasesDaFala(await transcrever(s.som,idioma,aviso));if(!vivo)return;if(!l.length)throw Error('vazio');await guardar(l,s.dur)
-  }catch(e){aviso({som:'Não consegui abrir o som deste arquivo. Tente salvar o vídeo de novo.',longo:'Este vídeo é longo demais. O limite é 20 minutos.',vazio:'Não ouvi nenhuma fala. Confira a língua ou use as legendas.'}[e.message]||(navigator.onLine?'Não consegui transcrever neste aparelho. Feche outros apps e tente de novo, ou use as legendas.':'Na primeira vez, o app precisa de internet para preparar o ouvido.'));console.warn('voz',e.message)}
+  try{aviso('Abrindo o som…');const s=await somDoArquivo(arquivo);
+   if(s.dur>1200)throw Error('longo');const l=frasesDaFala(await transcrever(s.som,idioma,aviso));if(!vivo)return;if(!l.length)throw Error('vazio');if(s.leve){const nome=arquivo.name;arquivo=s.leve;arquivo.name=nome}await guardar(l,s.dur)
+  }catch(e){aviso({som:'Não consegui abrir o som deste arquivo. Mande uma foto desta tela ao Claude. ('+e.detalhe+')',longo:'Este vídeo é longo demais. O limite é 20 minutos.',vazio:'Não ouvi nenhuma fala. Confira a língua ou use as legendas.'}[e.message]||(navigator.onLine?'Não consegui transcrever neste aparelho. Feche outros apps e tente de novo, ou use as legendas.':'Na primeira vez, o app precisa de internet para preparar o ouvido.'));console.warn('voz',e.message)}
   finally{lendo=false;acordado(false)}}
  const fotos=()=>mais.replaceChildren(leitorFotos({idioma,botao:'Usar este texto',aoTerminar:(l,i)=>{idioma=i;guardar(l.map(y=>novaLinha(y.o,y.t)))}}));
  const colar=async()=>{if(!temLingua())return;let t='';try{t=await navigator.clipboard.readText()}catch{}if(Texto.linhas(t).length<1||/^https?:\S+$/.test(t.trim()))return avisar('Copie primeiro o texto ou a transcrição do vídeo.');guardar(linhasComTempo(t)||separarColada(t))};
- tela.append(topo(x.rede==='musica'?'Transcrever música':'Vídeo: '+(REDES[x.rede]||''),'nova'),h('div',{className:'rolar'},h('p',{},h('b',{},'Em que língua se fala?')),langs,
+ tela.append(topo(x.rede==='musica'?'Transcrever música':x.rede==='link'?'Vídeo ou áudio falado':'Vídeo: '+(REDES[x.rede]||''),'nova'),h('div',{className:'rolar'},h('p',{},h('b',{},'Em que língua se fala?')),langs,
   h('div',{className:'carta'},h('b',{},'O app ouve e escreve'),COMO[x.rede]&&h('p',{className:'fraco'},COMO[x.rede]),x.url&&x.rede!=='link'&&h('a',{className:'botao',href:x.url,target:'_blank',rel:'noopener'},'Abrir no '+REDES[x.rede]),bt(arquivo?'Transcrever agora':'Escolher o vídeo salvo',()=>{if(!temLingua())return;arquivo?ouvir():arq.click()},'largo forte'),arq,estado,h('p',{className:'fraco',style:'font-size:14px'},'O vídeo não sai do iPhone. Na primeira vez, o app baixa cerca de 80 MB: prefira o Wi-Fi. Deixe a tela aberta enquanto ele ouve.')),
   h('label',{className:'campo'},h('span',{},'Nome (opcional)'),ti),
   h('div',{className:'carta'},h('b',{},'Sem salvar o vídeo'),h('p',{className:'fraco'},'Tire fotos das legendas que aparecem na tela, ou copie a transcrição.'),bt('Ler as legendas de fotos',fotos,'largo'),bt('Colar o texto copiado',colar,'largo')),mais));
