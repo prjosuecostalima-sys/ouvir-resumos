@@ -5,7 +5,8 @@ const IDIOMAS={
  latim:{nome:'Latim',voz:'it-IT',lang:'la'},alemao:{nome:'Alemão',voz:'de-DE',lang:'de'},
  frances:{nome:'Francês',voz:'fr-FR',lang:'fr'},espanhol:{nome:'Espanhol',voz:'es-ES',lang:'es'},
  ingles:{nome:'Inglês',voz:'en-US',lang:'en'}};
-const FONTES={voz:'Voz do aparelho',arquivo:'Arquivo de áudio',youtube:'YouTube'};
+const FONTES={voz:'Voz do aparelho',arquivo:'Arquivo de áudio',youtube:'YouTube',tiktok:'TikTok',link:'Outro app'};
+const ehVideo=m=>m?.fonte.tipo==='youtube'||m?.fonte.tipo==='tiktok',motor=t=>t==='tiktok'?'youtube':t==='link'?'relogio':t;
 const CORES=['#ff6b6b','#5cc7ff','#ffd94d','#73e680','#cc9eff','#ff9e40','#ff94d1','#59ebd9','#d0b088','#bff240','#929fff','#b3bfcc'];
 const cor=n=>n==null?'#fff':CORES[n%CORES.length];
 const novoId=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
@@ -66,7 +67,7 @@ function frase(texto,cores,idioma,{ocultas,tocar}={}){
 
 /* ===== Tocador ===== */
 const T={id:null,fila:[],tocando:false,linha:-1,suaVez:false,cont:0,url:null,yt:null,ytPronto:false,ficha:0,espera:null,ignorar:0,trava:null,mutar:null,
- get m(){return musica(this.id)},externo:null,pos:0,ini:0,get tipo(){return this.m?this.externo||this.m.fonte.tipo:null},grav:[],
+ get m(){return musica(this.id)},externo:null,pos:0,ini:0,get tipo(){return this.m?this.externo||motor(this.m.fonte.tipo):null},grav:[],
  // A pessoa passa os versos: sem tempos marcados, ou quando ela escolhe.
  get manual(){const m=this.m;return!!m&&this.tipo!=='voz'&&m.linhas.length>0&&(m.manual??!m.linhas.some(l=>l.inicio!=null))},get modo(){return this.tipo==='relogio'||this.manual?'normal':D.op.modo},get ls(){return this.m?this.m.linhas:[]},
  async carregar(id,fila,forcar){
@@ -74,7 +75,7 @@ const T={id:null,fila:[],tocando:false,linha:-1,suaVez:false,cont:0,url:null,yt:
   this.fechar();this.id=id;const ficha=++this.ficha,m=this.m;if(!m)return;
   if(m.fonte.tipo==='arquivo'){const b=await ler('audios',id);if(ficha!==this.ficha)return;
    if(b){this.url=URL.createObjectURL(b);som.src=this.url;som.load()}else avisar('O áudio desta música não está neste aparelho. Abra Editar e escolha o arquivo.')}
-  if(m.fonte.tipo==='youtube'&&navigator.onLine)abrirYouTube(m.fonte.ref,ficha);
+  if(ehVideo(m)&&navigator.onLine)(m.fonte.tipo==='tiktok'?abrirTikTok:abrirYouTube)(m.fonte.ref,ficha);
   mudou()},
  fechar(){this.pausar();this.ficha++;som.removeAttribute('src');som.load();if(this.url)URL.revokeObjectURL(this.url);this.url=null;
   if(this.yt){try{this.yt.destroy()}catch{}}this.yt=null;this.ytPronto=false;$('#video').replaceChildren();this.id=null;this.linha=-1;this.cont=0;this.externo=null;this.pos=0;this.ini=0;this.grav=[]},
@@ -122,7 +123,7 @@ const T={id:null,fila:[],tocando:false,linha:-1,suaVez:false,cont:0,url:null,yt:
  voltar(){if(this.manual)return this.passar(-1);const p=this.anterior(this.linha);p>=0?this.irLinha(p):this.tipo==='voz'?this.irLinha(0):this.irTempo(0)},
  repetir(){if(this.manual)return this.irTempo(Math.max(0,this.grav[this.linha]??this.tempo()-6));this.linha>=0?this.irLinha(this.linha):this.tipo==='voz'?this.irLinha(0):this.irTempo(0)},
  async outraMusica(){if(this.manual&&this.aprendeu())this.guardarTempos();const i=this.fila.indexOf(this.id),carro=location.hash==='#/carro';
-  const ext=this.externo;let p=i<0||ext==='relogio'?null:this.fila.slice(i+1).find(x=>musica(x)&&!(carro&&musica(x).fonte.tipo==='youtube'));
+  const ext=this.externo;let p=i<0||ext==='relogio'?null:this.fila.slice(i+1).find(x=>musica(x)&&!(carro&&(ehVideo(musica(x))||musica(x).fonte.tipo==='link')));
   if(!p){this.pausar();this.cont=0;if(this.tipo!=='voz')this.irTempo(0);this.linha=-1;mudou();return} // fim da fila: volta ao começo
   const antigo=this.id;await this.carregar(p);if(ext==='voz')this.usar('voz');
   if(location.hash==='#/m/'+antigo){history.replaceState(null,'','#/m/'+p);desenhar()}
@@ -176,6 +177,7 @@ if(window.speechSynthesis)speechSynthesis.getVoices();
 /* YouTube */
 let apiYT;
 function carregarApi(){return apiYT||(apiYT=new Promise((ok,no)=>{window.onYouTubeIframeAPIReady=ok;const s=h('script',{src:'https://www.youtube.com/iframe_api'});s.onerror=()=>{apiYT=null;s.remove();no()};document.head.append(s)}))}
+function abrirTikTok(ref,ficha){if(!/^\d+$/.test(ref))return;const alvo=h('div');$('#video').replaceChildren(alvo);T.yt=new TikTokPlayer(alvo,{videoId:ref,events:{onReady(){if(ficha!==T.ficha)return;T.ytPronto=true;if(T.aoAprontar){T.aoAprontar=false;T.tocar()}mudou()},onError(){if(ficha!==T.ficha)return;T.pausar();avisar('O TikTok não abriu este vídeo aqui.')}}})}
 async function abrirYouTube(ref,ficha){
  if(!/^[\w-]{11}$/.test(ref))return avisar('O link do YouTube não é válido.');
  try{await carregarApi()}catch{return avisar('O YouTube precisa de internet.')}
@@ -198,7 +200,7 @@ const traducaoDe=(l,n)=>l.co[n]==null?'':[...new Set(Texto.palavras(l.t).filter(
 /* ===== Telas ===== */
 const ir=x=>location.hash='#/'+x;
 const topo=(titulo,volta,...acoes)=>h('div',{className:'topo'+(volta!=null?' menor':'')},volta!=null&&bt('‹ Voltar',()=>ir(volta),'liso'),h('h1',{},titulo),acoes);
-const cartaoM=(m,abrir,...extra)=>h('div',{className:'item'},bt([h('b',{},m.titulo),h('small',{},[m.artista,m.origem==='apple'&&m.fonte.tipo==='youtube'?'Apple Music + vídeo':FONTES[m.fonte.tipo]].filter(Boolean).join(' · '))],abrir,'abrir'),extra);
+const cartaoM=(m,abrir,...extra)=>h('div',{className:'item'},bt([h('b',{},m.titulo),h('small',{},[m.artista,m.rede?REDES[m.rede]:m.origem==='apple'&&m.fonte.tipo==='youtube'?'Apple Music + vídeo':FONTES[m.fonte.tipo]].filter(Boolean).join(' · '))],abrir,'abrir'),extra);
 
 const TELAS={
  ''(){const f=D.op.filtro,usa=Object.keys(IDIOMAS).filter(i=>(!f||f===i)&&D.musicas.some(m=>m.idioma===i));
@@ -208,6 +210,7 @@ const TELAS={
  playlists(){const nome=h('input',{type:'text',placeholder:'Nome da playlist',className:'cresce','aria-label':'Nome da playlist'});
   tela.append(topo('Playlists',null),h('div',{className:'rolar'},
    h('form',{className:'linha',onsubmit(e){e.preventDefault();const n=nome.value.trim();if(!n)return;D.playlists.push({id:novoId(),nome:n,ids:[]});salvar();ir('p/'+D.playlists.at(-1).id)}},nome,h('button',{className:'forte'},'Criar')),h('br'),
+   h('h2',{},'Listas automáticas'),listasOficiais(),h('h2',{},'Minhas playlists'),
    D.playlists.length?D.playlists.map(p=>h('div',{className:'item'},bt([h('b',{},p.nome),h('small',{},p.ids.length+(p.ids.length===1?' música':' músicas'))],()=>ir('p/'+p.id),'abrir'))):h('p',{className:'vazio'},'Crie uma playlist por idioma, tema ou dificuldade.')))},
 
  p(id){const p=D.playlists.find(x=>x.id===id);if(!p)return ir('playlists');
@@ -237,7 +240,7 @@ const TELAS={
    letra.classList.add('medir');let a=11,b=(D.op.letra||130)+1;while(b-a>1){const x=(a+b)>>1;poe(x);corpo.offsetHeight<=alt&&pal.every(q=>q.offsetWidth+x*.27<=corpo.clientWidth)?a=x:b=x}
    letra.classList.remove('medir');poe(a);while(a>11&&letra.scrollHeight>letra.clientHeight+1)poe(--a)};
   const usa=x=>()=>{T.usar(x);desenhar()},aviso=semRede?h('div',{className:'carta',style:'margin:0 0 8px;background:var(--fundo)'},h('b',{},'Sem internet, o vídeo não toca aqui'),bt('Acompanhar o áudio de outro app',usa('relogio'),'largo forte'),bt('Ouvir com a voz do iPhone',usa('voz'),'largo')):
-   manual?h('p',{className:'fraco',style:'text-align:center;margin:0 0 2px;font-size:15px'},rel?'Toque a música no outro app e aperte ▶\uFE0E no mesmo instante. ':'','Toque na tela ou deslize para passar.',h('b',{id:'passo',style:'display:block'})):
+   manual?h('p',{className:'fraco',style:'text-align:center;margin:0 0 2px;font-size:15px'},m.fonte.tipo==='link'&&m.link&&h('a',{href:m.link,target:'_blank',rel:'noopener',style:'color:var(--acao);font-weight:600;display:block'},'Abrir o vídeo no '+REDES[m.rede]),rel?'Toque a música no outro app e aperte ▶\uFE0E no mesmo instante. ':'','Toque na tela ou deslize para passar.',h('b',{id:'passo',style:'display:block'})):
    rel&&h('div',{},h('p',{className:'fraco',style:'text-align:center;margin:0 0 6px;font-size:15px'},'Toque a música no outro app. Aperte ▶\uFE0E quando ouvir a frase da tela.'),h('div',{className:'linha',style:'margin-bottom:6px'},bt('Letra atrasada',()=>T.irTempo(T.tempo()+.5),'cresce'),bt('Letra adiantada',()=>T.irTempo(Math.max(0,T.tempo()-.5)),'cresce')));
   const passo=false;
   if(manual){let x0=0,y0=0,des=0;
@@ -375,9 +378,10 @@ function folhaPalavra(m,l,n){
  abrirFolha(h('p',{className:'termo',lang:IDIOMAS[m.idioma].lang,dir:'auto',style:'color:'+cor(l.co[n])},termo),t,info,bt('Ouvir',()=>falar(termo,m.idioma),'largo'),s,bt('Fechar',()=>folha.close(),'largo'))}
 function apagarMusica(m,depois){confirmar('Apagar “'+m.titulo+'”? A letra, as cores e o áudio saem deste aparelho. As palavras que você salvou continuam.','Apagar música',async()=>{
  if(T.id===m.id)T.fechar();T.fila=T.fila.filter(x=>x!==m.id);D.musicas=D.musicas.filter(x=>x!==m);D.playlists.forEach(p=>p.ids=p.ids.filter(x=>x!==m.id));await gravar('audios',m.id).catch(()=>{});await salvar();depois();avisar('Música apagada.')})}
+function opcoesDeLista(m){return bt('Lista: '+(LISTAS.find(l=>l[0]===(m.lista||'soltas'))?.[1]||''),()=>moverLista(m,()=>{desenhar();avisar('Lista trocada.')}),'largo')}
 function opcoes(m){const muda=(k,v)=>{D.op[k]=v;salvar();desenhar()},sn=[[true,'Sim'],[false,'Não']],vai=x=>bt(x[1],()=>{folha.close();ir(x[0]+'/'+m.id)},'largo');
- abrirFolha(m.fonte.tipo!=='voz'&&vai(['trocar','Trocar letra']),vai(['editar','Editar letra, tradução e áudio']),m.fonte.tipo!=='voz'&&vai(['sync','Marcar tempo das frases']),vai(['cores','Ligar cores']),
-  m.fonte.tipo==='youtube'&&[h('h2',{},'Quem passa a letra'),segmentos([['auto','Sozinha'],['eu','Eu passo']],T.manual?'eu':'auto',v=>{folha.close();if(v==='auto'&&!m.linhas.some(l=>l.inicio!=null))return avisar('Passe a letra uma vez até o fim, e o app aprende o tempo.');m.manual=v==='eu';T.grav=[];salvar();desenhar()}),h('h2',{},'De onde vem o som'),segmentos([['','Vídeo'],['relogio','Outro app'],['voz','Voz do iPhone']],T.externo||'',v=>{folha.close();if(v)T.usar(v);else T.fechar();desenhar()}),h('p',{className:'fraco',style:'font-size:14px'},'“Outro app” funciona sem internet: a música baixada toca no YouTube ou no Apple Music, e a letra acompanha aqui.')],
+ abrirFolha(m.fonte.tipo!=='voz'&&vai(['trocar','Trocar letra']),vai(['editar','Editar letra, tradução e áudio']),m.fonte.tipo!=='voz'&&vai(['sync','Marcar tempo das frases']),vai(['cores','Ligar cores']),opcoesDeLista(m),m.link&&h('a',{className:'botao',style:'margin-top:8px',href:m.link,target:'_blank',rel:'noopener'},'Abrir no '+(REDES[m.rede]||'site')),
+  ehVideo(m)&&[h('h2',{},'Quem passa a letra'),segmentos([['auto','Sozinha'],['eu','Eu passo']],T.manual?'eu':'auto',v=>{folha.close();if(v==='auto'&&!m.linhas.some(l=>l.inicio!=null))return avisar('Passe a letra uma vez até o fim, e o app aprende o tempo.');m.manual=v==='eu';T.grav=[];salvar();desenhar()}),h('h2',{},'De onde vem o som'),segmentos([['','Vídeo'],['relogio','Outro app'],['voz','Voz do iPhone']],T.externo||'',v=>{folha.close();if(v)T.usar(v);else T.fechar();desenhar()}),h('p',{className:'fraco',style:'font-size:14px'},'“Outro app” funciona sem internet: a música baixada toca no YouTube ou no Apple Music, e a letra acompanha aqui.')],
   m.fonte.tipo!=='voz'&&m.linhas.some(l=>l.inicio!=null)&&[h('h2',{},'A letra está fora do tempo?'),h('div',{className:'linha'},bt('Aparece tarde',()=>desloca(m,-.5),'cresce'),bt('Aparece cedo',()=>desloca(m,.5),'cresce'))],
   h('h2',{},'Tamanho da letra'),segmentos([[0,'Auto'],[26,'P'],[34,'M'],[46,'G'],[62,'GG'],[84,'Máx.']],D.op.letra,v=>{if(!v)D.op.so=true;muda('letra',v)}),
   h('h2',{},'Só a frase atual'),segmentos(sn,D.op.so,v=>muda('so',v)),h('h2',{},'Mostrar tradução'),segmentos(sn,D.op.traducao,v=>muda('traducao',v)),
@@ -390,7 +394,7 @@ async function exportar(){const f=new File([JSON.stringify({app:'cantolingua',mu
  if(navigator.canShare?.({files:[f]})&&/iP(hone|ad)/.test(navigator.userAgent)){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')avisar('Não consegui salvar o backup.')}return}
  const u=URL.createObjectURL(f);h('a',{href:u,download:f.name}).click();setTimeout(()=>URL.revokeObjectURL(u),1e4)}
 function validar(x){if(x.app!=='cantolingua')throw 0;const s=v=>String(v??''),cs=o=>Object.fromEntries(Object.entries(o||{}).filter(([k,v])=>/^\d+$/.test(k)&&Number.isInteger(v)&&v>=0)),idi=i=>{if(!Object.hasOwn(IDIOMAS,i))throw 0;return i};
- const musicas=x.musicas.map(m=>({id:s(m.id),titulo:s(m.titulo),artista:s(m.artista),dur:+m.dur||0,...(m.origem==='apple'?{origem:'apple'}:{}),...(typeof m.manual==='boolean'?{manual:m.manual}:{}),idioma:idi(m.idioma),fonte:{tipo:Object.hasOwn(FONTES,m.fonte.tipo)?m.fonte.tipo:'voz',ref:s(m.fonte.ref),nome:s(m.fonte.nome)},linhas:m.linhas.map(l=>({id:s(l.id),o:s(l.o),t:s(l.t),inicio:Number.isFinite(l.inicio)?l.inicio:null,fim:Number.isFinite(l.fim)?l.fim:null,co:cs(l.co),ct:cs(l.ct)}))})),ids=new Set(musicas.map(m=>m.id));
+ const musicas=x.musicas.map(m=>({id:s(m.id),titulo:s(m.titulo),artista:s(m.artista),dur:+m.dur||0,...(m.origem==='apple'?{origem:'apple'}:{}),...(typeof m.manual==='boolean'?{manual:m.manual}:{}),...(REDES[m.rede]?{rede:s(m.rede)}:{}),...(/^https?:/.test(m.link||'')?{link:s(m.link)}:{}),...(m.lista?{lista:s(m.lista)}:{}),...(m.listaMao===true?{listaMao:true}:{}),...(m.genero?{genero:s(m.genero)}:{}),idioma:idi(m.idioma),fonte:{tipo:Object.hasOwn(FONTES,m.fonte.tipo)?m.fonte.tipo:'voz',ref:s(m.fonte.ref),nome:s(m.fonte.nome)},linhas:m.linhas.map(l=>({id:s(l.id),o:s(l.o),t:s(l.t),inicio:Number.isFinite(l.inicio)?l.inicio:null,fim:Number.isFinite(l.fim)?l.fim:null,co:cs(l.co),ct:cs(l.ct)}))})),ids=new Set(musicas.map(m=>m.id));
  return{musicas,playlists:x.playlists.map(p=>({id:s(p.id),nome:s(p.nome),ids:p.ids.filter(i=>ids.has(i))})),palavras:x.palavras.map(p=>({id:s(p.id),termo:s(p.termo),traducao:s(p.traducao),idioma:idi(p.idioma),frase:s(p.frase),fraseT:s(p.fraseT),nivel:Math.min(6,Math.max(0,p.nivel|0)),volta:+p.volta||0}))}}
 
 let sair=null;
@@ -401,15 +405,15 @@ function desenhar(){
  tela.replaceChildren();
  const abas=[['','Músicas'],['playlists','Playlists'],['palavras','Palavras'],['ajustes','Ajustes']],raiz=abas.some(a=>a[0]===nome);
  $('#abas').hidden=!raiz;$('#abas').replaceChildren(...abas.map(([a,n])=>h('a',{href:'#/'+a,'aria-current':a===nome?'page':null},n)));
- $('#video').hidden=!((nome==='m'||nome==='sync')&&musica(id)?.fonte.tipo==='youtube'&&(navigator.onLine||T.yt)&&!(nome==='m'&&T.id===id&&T.externo));document.body.classList.toggle('comvideo',!$('#video').hidden);
+ $('#video').hidden=!((nome==='m'||nome==='sync')&&ehVideo(musica(id))&&(navigator.onLine||T.yt)&&!(nome==='m'&&T.id===id&&T.externo));document.body.classList.toggle('comvideo',!$('#video').hidden);
  sair=f(id)||null}
-for(const x of['online','offline'])window.addEventListener(x,()=>{const[n,id]=location.hash.replace(/^#\/?/,'').split('/');if(n==='m'&&musica(id)?.fonte.tipo==='youtube'&&!T.tocando&&!T.externo&&!folha.open){if(x==='online')T.fechar();desenhar()}});
+for(const x of['online','offline'])window.addEventListener(x,()=>{const[n,id]=location.hash.replace(/^#\/?/,'').split('/');if(n==='m'&&ehVideo(musica(id))&&!T.tocando&&!T.externo&&!folha.open){if(x==='online')T.fechar();desenhar()}});
 window.addEventListener('hashchange',()=>{if(folha.open)folha.close();desenhar()});
 
 document.addEventListener('DOMContentLoaded',async()=>{
  try{await abrirBanco();const g=await ler('dados','tudo');if(g)D=g;else D.musicas=exemplos();if(g&&!D.op.tela){delete D.op.letra;delete D.op.so}D.op={...PADRAO,...D.op};if(D.op.claude&&!CHAVES.claude.ok(D.op.claude)){if(/^AIza/.test(D.op.claude)&&!D.op.yt)D.op.yt=D.op.claude;D.op.claude=''}await salvar()}
  catch{D.musicas=exemplos();D.op={...PADRAO};avisar('Este navegador não deixou guardar dados. Saia da navegação privada.')}
- desenhar();navigator.storage?.persist?.().catch(()=>{});
+ desenhar();setTimeout(organizar,1500);navigator.storage?.persist?.().catch(()=>{});
  if('serviceWorker'in navigator&&location.protocol!=='file:'){
   // O app vizinho (ouvir-resumos) isola as páginas desta origem, o que bloqueia o YouTube.
   // Quando o sw.js daqui assume, recarrega uma vez para sair desse isolamento.
