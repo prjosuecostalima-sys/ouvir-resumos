@@ -203,7 +203,7 @@ TELAS.nova=function(){
  async function escolher(r){const l=linhasDaLetra(r),m=criar(l,r.trackName,r.artistName,acharIdioma(l.map(x=>x.o).join('\n')));m.dur=dur||r.duration||0;if(apple){m.titulo=apple.titulo;m.artista=apple.artista;m.origem='apple';if(candidatos.length&&fonte.tipo==='youtube')m.reservas=[...candidatos]}D.op.pend=null;await guardar(m,'m');traduzirMusica(m)}
  const colarLetra=async titulo=>{let x='';try{x=await navigator.clipboard.readText()}catch{}
   if(Texto.linhas(x).length<3||/^https?:/i.test(x.trim())){avisar('Copie a letra primeiro. Ou cole aqui na tela de edição.');return guardar(criar([],titulo,''),'editar')}
-  const m=criar(separarColada(x),titulo,'');m.idioma=acharIdioma(m.linhas.map(l=>l.o).join('\n'))||m.idioma;m.dur=dur;colorirMusica(m);await guardar(m,'m');if(m.linhas.some(l=>!l.t))traduzirMusica(m)};
+  const r=Bilingue.ler(x),m=criar(r?r.linhas:separarColada(x),apple?apple.titulo:r?.titulo||titulo,apple?apple.artista:r?.artista||'');m.idioma=r?.idioma||acharIdioma(m.linhas.map(l=>l.o).join('\n'))||m.idioma;m.dur=dur;if(apple)m.origem='apple';D.op.pend=null;colorirMusica(m);await guardar(m,'m');traduzirMusica(m)};
  // Fotos com pedaços da letra: lê, junta e segue o mesmo caminho.
  const lerFotos=(titulo='')=>{vez++;estado.textContent='';const ti=h('input',{type:'text',value:titulo,placeholder:'Nome da música','aria-label':'Nome da música'}),li=h('input',{type:'url',placeholder:'Link do YouTube (opcional)','aria-label':'Link do YouTube'});
   lista.replaceChildren(leitorFotos({idioma:D.op.filtro||'',botao:'Montar a música',extra:h('div',{style:'display:grid;gap:8px;margin:10px 0'},ti,fonte.tipo==='voz'&&!arquivo&&li),aoTerminar:async(linhas,idioma)=>{
