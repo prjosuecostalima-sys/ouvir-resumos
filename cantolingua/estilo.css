@@ -98,6 +98,7 @@ dialog .largo{width:100%;margin-top:8px}
 .comvideo .topo{margin-left:208px;min-height:208px;padding:4px 12px;flex-direction:column;align-items:stretch;justify-content:center;gap:6px}
 .comvideo .topo h1{flex:none;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .comvideo .topo .liso{text-align:start}
+.abas{display:flex;justify-content:center;gap:10px}.abas .aba{margin:0}#vel{min-width:56px}
 .aba{display:block;margin:0 auto;min-height:36px;padding:2px 12px;font-size:15px}
 .medir .palavra{white-space:nowrap;max-width:none;overflow-wrap:normal}
 .so{padding-block:0}
