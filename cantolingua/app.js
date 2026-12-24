@@ -188,7 +188,7 @@ async function abrirYouTube(ref,ficha){
  T.yt=new YT.Player(alvo,{videoId:ref,playerVars:{playsinline:1,rel:0,origin:location.origin},events:{
   onReady(){if(ficha!==T.ficha)return;T.ytPronto=true;T.aplicarVel();if(T.aoAprontar){T.aoAprontar=false;T.tocar()}mudou()},
   onStateChange(e){if(ficha===T.ficha&&T.ytPronto&&e.data===1)T.aplicarVel()},
-  onError(e){if(ficha!==T.ficha)return;T.pausar();avisar(erroVideo(e.data))}}})}
+  onError(e){if(ficha!==T.ficha)return;T.pausar();const m=T.m,outro=m?.reservas?.shift();if(outro){m.fonte.ref=outro;salvar();avisar('Este vídeo não abre aqui. Troquei por outro da mesma música.');return T.carregar(m.id,null,true)}avisar(erroVideo(e.data))}}})}
 
 /* ===== Cores ===== */
 function corLivre(l){const u=new Set([...Object.values(l.co),...Object.values(l.ct)]);let c=0;while(u.has(c))c++;return c}
@@ -231,7 +231,7 @@ const TELAS={
   const letra=h('div',{className:'rolar letra'+(so?' so':''),style:'--letra:'+(D.op.letra||34)+'px'},m.linhas.map((l,i)=>h('div',{className:'verso'},
    (voz||manual||l.inicio!=null)&&bt('▶\uFE0E',()=>{T.irLinha(i);if(!T.tocando&&!manual)T.tocar()},'ir',{'aria-label':'Ir para esta frase'}),
    h('div',{className:'corpo'},h('div',{className:'original'},frase(l.o,l.co,m.idioma,{ocultas:n=>oculta(i,n),tocar(n,el){if(el.classList.contains('oculta')){rev.add(i+'-'+n);el.classList.remove('oculta');el.removeAttribute('aria-label')}else folhaPalavra(m,l,n)}})),
-    D.op.traducao&&h('div',{className:'traducao'},frase(l.t,l.ct))))),!m.linhas.length&&h('p',{className:'vazio'},'Sem letra. Abra Opções e toque em Editar.'));
+    D.op.traducao&&h('div',{className:'traducao'},frase(l.t,l.ct))))),!m.linhas.length&&h('div',{className:'vazio'},h('p',{},'Esta música ainda está sem letra.'),bt('Procurar a letra',()=>ir('trocar/'+m.id),'largo forte'),bt('Colar ou escrever',()=>ir('editar/'+m.id),'largo')));
   const vez=h('div',{className:'suavez'},'Sua vez de cantar'),play=redondo('play','Tocar',()=>T.alternar(),'play'),barra=barraTempo();
   // Tempo e modo ficam recolhidos para sobrar espaço para a letra.
   const nomes=[['normal','Normal'],['frase','Repetir frase'],['treino','Treino']],aba=bt('',()=>{D.op.painel=!D.op.painel;salvar();verPainel();ajustar()},'liso aba'),

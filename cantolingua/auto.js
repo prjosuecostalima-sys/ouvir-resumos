@@ -30,6 +30,10 @@ const semLixo=x=>x.replace(new RegExp(LIXO.source,'giu'),' ').replace(/#[\p{L}\p
 function pedacos(t){const v=new Set();return t.split(/[|•·~()[\]{}【】]|\/\/?|\s*[-–—]+\s+|\s+[-–—]+\s*|:\s|\b(?:ft|feat)\.?\s/i).map(x=>{const y=semLixo(x);return y===x.trim()?y:y.replace(/(\s*(?<!\p{L})(e|em|com|in|en|with|and|y))+$/iu,'').trim()}).filter(x=>{const n=Texto.norma(x);return n.length>1&&!v.has(n)&&v.add(n)})}
 function limparTitulo(s){return pedacos(s).slice(0,3).join(' - ')||semLixo(s)}
 async function pegar(url,ms=20000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(url,{signal:c.signal,referrerPolicy:'no-referrer'});if(!r.ok)throw Object.assign(Error('http'),{status:r.status});return await r.json()}finally{clearTimeout(t)}}
+// O serviço de letras às vezes demora ou cai: espera pouco e tenta mais uma vez.
+async function pegarLetra(url){for(let n=0;;n++)try{return await pegar(url,12000)}catch(e){if(n||e.status>=400&&e.status<500)throw e}}
+const temLetra=y=>y&&!y.instrumental&&(y.syncedLyrics||y.plainLyrics);
+async function letraOvh(artista,titulo,dur){const nome=semLixo(titulo.replace(/[([].*$/,''))||titulo;try{const r=await pegar('https://api.lyrics.ovh/v1/'+encodeURIComponent(artista)+'/'+encodeURIComponent(nome),10000);return r.lyrics?.trim()?{trackName:nome,artistName:artista,duration:dur||0,plainLyrics:r.lyrics.replace(/^Paroles de la chanson.*\n/i,'')}:null}catch{return null}}
 // Quanto do nome (0 a 1) aparece no título procurado.
 function contem(nome,texto){const f=x=>Texto.palavras((x||'').replace(/[^\p{L}\p{M}\p{N}]+/gu,' ')).map(Texto.norma).filter(Boolean),a=f(limparTitulo(nome||'')),b=new Set(f(texto));return a.length?a.filter(x=>b.has(x)).length/a.length:0}
 // Certa o bastante para usar sem perguntar?
@@ -41,15 +45,19 @@ async function buscarLetras(texto,dur,canal='',outros=[],apple=null){
  const q=limparTitulo(texto)||texto,p=pedacos(texto),dono=semLixo(canal.replace(/\s*-\s*Topic$|VEVO$/i,'')),feitas=new Set();let achadas=[],respondeu=false,erro=null;
  const nomes=[texto,...outros].join(' '),forte=y=>contem(y.trackName,nomes)>=.6&&(contem(y.artistName,nomes+' '+dono)>=.5||(dur&&Math.abs((y.duration||0)-dur)<=4));
  const procura=async lista=>{const novas=lista.filter(x=>x&&x.length>1&&!feitas.has(Texto.norma(x))&&feitas.add(Texto.norma(x)));
-  await Promise.all(novas.map(async x=>{try{const r=await pegar('https://lrclib.net/api/search?q='+encodeURIComponent(x));respondeu=true;achadas.push(...(Array.isArray(r)?r:[]).filter(y=>!y.instrumental&&(y.syncedLyrics||y.plainLyrics)))}catch(e){erro=e}}));return achadas.some(forte)};
+  await Promise.all(novas.map(async x=>{try{const r=await pegarLetra('https://lrclib.net/api/search?q='+encodeURIComponent(x));respondeu=true;achadas.push(...(Array.isArray(r)?r:[]).filter(y=>!y.instrumental&&(y.syncedLyrics||y.plainLyrics)))}catch(e){erro=e}}));return achadas.some(forte)};
  // Com o Apple Music, título e artista são exatos: pergunta campo por campo.
- if(apple)try{const y=await pegar('https://lrclib.net/api/search?track_name='+encodeURIComponent(semLixo(apple.titulo))+'&artist_name='+encodeURIComponent(apple.artista));respondeu=true;achadas.push(...(Array.isArray(y)?y:[]).filter(y=>!y.instrumental&&(y.syncedLyrics||y.plainLyrics)))}catch(e){erro=e}
+ if(apple){const e=encodeURIComponent,simples=semLixo(apple.titulo.replace(/\s*[([].*$/,''))||apple.titulo,um=apple.artista.split(/\s*(?:,|&| feat\.? | e | and | x )\s*/i)[0];
+  const pede=async(u,filtro)=>{try{const y=await pegarLetra('https://lrclib.net/api/'+u);respondeu=true;achadas.push(...(Array.isArray(y)?y:[y]).filter(temLetra).filter(filtro||(()=>true)))}catch(x){if(x.status===404)respondeu=true;else erro=x}};
+  // O pedido exato (com álbum e duração) faz o serviço procurar também fora do próprio banco.
+  await Promise.all([pede('search?track_name='+e(simples)+'&artist_name='+e(apple.artista)),um!==apple.artista&&pede('search?track_name='+e(simples)+'&artist_name='+e(um)),apple.album&&apple.dur&&pede('get?track_name='+e(apple.titulo)+'&artist_name='+e(apple.artista)+'&album_name='+e(apple.album)+'&duration='+Math.round(apple.dur))]);
+  if(!achadas.some(forte)){const o=await letraOvh(um,simples,apple.dur);if(o){achadas.push(o);respondeu=true}}}
  if(!achadas.some(forte)&&!await procura([p.slice(0,2).join(' '),p.join(' ')])&&!await procura(outros.flatMap(o=>{const q=pedacos(o);return[q.slice(0,2).join(' '),q[1]||q[0]]}))&&!await procura([p[1],p[0],dono&&p[0]?p[0]+' '+dono:'',p[2]&&p[0]+' '+p[2],p[2]&&p[1]+' '+p[2]])){
   // Nome bagunçado: a loja do iTunes diz qual é a música e o artista.
   let loja=[];for(const x of [p.slice(0,2).join(' '),p[0]].filter(Boolean)){try{loja=((await pegar('https://itunes.apple.com/search?media=music&entity=song&limit=5&country=BR&term='+encodeURIComponent(x),8000)).results||[]).filter(y=>contem(y.trackName,texto)>=.6)}catch{}if(loja.length)break}
   if(loja.length&&!await procura(loja.slice(0,3).map(y=>y.artistName+' '+semLixo(y.trackName.replace(/[([].*$/,'')))))
    // Segundo banco de letras, sem os tempos.
-   if(!achadas.some(y=>serve(y,texto,dur)))await Promise.all(loja.slice(0,2).map(async y=>{try{const nome=semLixo(y.trackName.replace(/[([].*$/,'')),r=await pegar('https://api.lyrics.ovh/v1/'+encodeURIComponent(y.artistName)+'/'+encodeURIComponent(nome),8000);if(r.lyrics)achadas.push({trackName:nome,artistName:y.artistName,duration:y.trackTimeMillis/1000,plainLyrics:r.lyrics.replace(/^Paroles de la chanson.*\n/i,'')})}catch{}}))}
+   if(!achadas.some(y=>serve(y,texto,dur)))achadas.push(...(await Promise.all(loja.slice(0,2).map(y=>letraOvh(y.artistName,y.trackName,y.trackTimeMillis/1000)))).filter(Boolean))}
  if(!respondeu&&!achadas.length&&erro)throw erro;
  const nota=r=>(r.syncedLyrics?0:40)+(dur?Math.min(60,Math.abs((r.duration||0)-dur)):0)+(1-Math.max(contem(r.trackName,q),contem(r.trackName,outros.join(' '))))*50+(1-contem(r.artistName,nomes+' '+dono))*20,vistos=new Set();
  return achadas.sort((a,b)=>nota(a)-nota(b)).filter(r=>{const k=r.trackName+r.artistName+Math.round(r.duration);return!vistos.has(k)&&vistos.add(k)}).slice(0,8)}
@@ -150,15 +158,15 @@ function colorirMusica(m){
 
 /* ----- Apple Music e busca no YouTube ----- */
 function linkApple(t){const m=t.match(/https?:\/\/(?:geo\.)?(?:music|itunes)\.apple\.com\/([a-z]{2})?\/?[^\s]*/i);if(!m)return null;const id=m[0].match(/[?&]i=(\d+)/)||m[0].match(/\/song\/(?:[^/?]+\/)?(\d+)/);return{id:id&&id[1],pais:(m[1]||'br').toLowerCase()}}
-async function musicaApple({id,pais}){for(const c of new Set([pais,'br','us'])){const r=await pegar('https://itunes.apple.com/lookup?entity=song&id='+id+'&country='+c,12000),x=(r.results||[]).find(y=>y.trackName);if(x)return{titulo:x.trackName.replace(/\s*[([](?:feat|ft|with|remaster|\d{4}|live|ao vivo).*$/i,'').trim(),artista:x.artistName,id,dur:(x.trackTimeMillis||0)/1000}}return null}
+async function musicaApple({id,pais}){for(const c of new Set([pais,'br','us'])){const r=await pegar('https://itunes.apple.com/lookup?entity=song&id='+id+'&country='+c,12000),x=(r.results||[]).find(y=>y.trackName);if(x)return{titulo:x.trackName.replace(/\s*[([](?:feat|ft|with|remaster|\d{4}|live|ao vivo).*$/i,'').trim(),artista:x.artistName,album:x.collectionName||'',id,dur:(x.trackTimeMillis||0)/1000}}return null}
 const segundosIso=x=>{const m=(x||'').match(/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/)||[];return(+m[1]||0)*86400+(+m[2]||0)*3600+(+m[3]||0)*60+(+m[4]||0)};
 // Busca oficial do YouTube, com a chave da própria pessoa.
 async function acharVideo(a){const k='&key='+encodeURIComponent(D.op.yt),u='https://www.googleapis.com/youtube/v3/';
  const ped=async x=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);try{const r=await fetch(u+x+k,{signal:c.signal});if(!r.ok)throw Object.assign(Error('yt'),{status:r.status});return await r.json()}finally{clearTimeout(t)}};
- const b=await ped('search?part=snippet&type=video&videoEmbeddable=true&maxResults=8&q='+encodeURIComponent(a.artista+' '+a.titulo)),ids=(b.items||[]).map(x=>x.id.videoId).filter(Boolean);if(!ids.length)return null;
+ const b=await ped('search?part=snippet&type=video&videoEmbeddable=true&maxResults=8&q='+encodeURIComponent(a.artista+' '+a.titulo)),ids=(b.items||[]).map(x=>x.id.videoId).filter(Boolean);if(!ids.length)return[];
  const v=(await ped('videos?part=contentDetails,snippet&id='+ids.join(','))).items||[];
  const nota=x=>Math.min(90,Math.abs(segundosIso(x.contentDetails.duration)-a.dur))+(1-contem(a.titulo,x.snippet.title))*120+ids.indexOf(x.id)*2;
- v.sort((x,y)=>nota(x)-nota(y));return v[0]&&contem(a.titulo,v[0].snippet.title)>=.5?v[0].id:null}
+ v.sort((x,y)=>nota(x)-nota(y));return v.filter(x=>contem(a.titulo,x.snippet.title)>=.5&&Math.abs(segundosIso(x.contentDetails.duration)-a.dur)<=Math.max(90,Math.abs(segundosIso(v[0].contentDetails.duration)-a.dur))).slice(0,4).map(x=>x.id)}
 
 // Vídeo oficial em bases abertas, sem chave.
 async function videosAbertos(a){
@@ -179,13 +187,16 @@ async function nomesDaMusica(a){const v=new Set([Texto.norma(a.artista+' '+a.tit
 
 /* ----- tela Nova ----- */
 TELAS.nova=function(){
- T.fechar();let fonte={tipo:'voz',ref:'',nome:''},arquivo=null,dur=0,yt=null,vivo=true,vez=0,apple=null,candidatos=[],nomeVideo='';
+ T.fechar();let fonte={tipo:'voz',ref:'',nome:''},arquivo=null,dur=0,yt=null,vivo=true,vez=0,apple=null,candidatos=[],nomeVideo='',letraDaApple=null;
+ const pedirLetra=()=>letraDaApple||=(async a=>{const n=a.nomes||=await nomesDaMusica(a);return buscarLetras(a.artista+' - '+a.titulo,a.dur,a.artista,n,a)})(apple).catch(e=>{letraDaApple=null;throw e});
  const campo=h('input',{type:'text',className:'cresce',placeholder:'Link ou nome da música','aria-label':'Link ou nome da música',autocapitalize:'off',autocorrect:'off',spellcheck:false,onpaste(){setTimeout(()=>{if(Texto.youtube(campo.value)||linkApple(campo.value)||linkRede(campo.value))enviar()})}}),
-  estado=h('p',{role:'status'}),lista=h('div'),
+  estado=h('p',{role:'status'}),lista=h('div'),inicio=h('div'),outro=bt('+ Outro link ou arquivo',()=>foco(false),'liso'),
+  // Durante a busca, só o que interessa fica na tela.
+  foco=x=>{inicio.hidden=x;outro.hidden=!x;if(x)estado.scrollIntoView({block:'center'})},
   arq=h('input',{type:'file',accept:'audio/*,.mp3,.m4a,.aac,.wav',hidden:true,onchange(){if(arq.files[0])usarArquivo(arq.files[0])}});
  const criar=(linhas,titulo,artista,idioma)=>({id:novoId(),titulo:titulo||'Sem título',artista:artista||'',idioma:idioma||D.op.filtro||'ingles',fonte,linhas});
  async function guardar(m,destino){if(arquivo)try{await gravar('audios',m.id,arquivo)}catch{return avisar('Não coube no aparelho. Libere espaço e tente de novo.')}classificar(m);D.musicas.push(m);await salvar();setTimeout(organizar,4000);T.fila=[m.id];ir(destino+'/'+m.id)}
- async function escolher(r){const l=linhasDaLetra(r),m=criar(l,r.trackName,r.artistName,acharIdioma(l.map(x=>x.o).join('\n')));m.dur=dur||r.duration||0;if(apple){m.titulo=apple.titulo;m.artista=apple.artista;m.origem='apple'}D.op.pend=null;await guardar(m,'m');traduzirMusica(m)}
+ async function escolher(r){const l=linhasDaLetra(r),m=criar(l,r.trackName,r.artistName,acharIdioma(l.map(x=>x.o).join('\n')));m.dur=dur||r.duration||0;if(apple){m.titulo=apple.titulo;m.artista=apple.artista;m.origem='apple';if(candidatos.length&&fonte.tipo==='youtube')m.reservas=[...candidatos]}D.op.pend=null;await guardar(m,'m');traduzirMusica(m)}
  const colarLetra=async titulo=>{let x='';try{x=await navigator.clipboard.readText()}catch{}
   if(Texto.linhas(x).length<3||/^https?:/i.test(x.trim())){avisar('Copie a letra primeiro. Ou cole aqui na tela de edição.');return guardar(criar([],titulo,''),'editar')}
   const m=criar(separarColada(x),titulo,'');m.idioma=acharIdioma(m.linhas.map(l=>l.o).join('\n'))||m.idioma;m.dur=dur;colorirMusica(m);await guardar(m,'m');if(m.linhas.some(l=>!l.t))traduzirMusica(m)};
@@ -196,32 +207,38 @@ TELAS.nova=function(){
    if(li.value.trim()){const y=Texto.youtube(li.value);if(!y)return avisar('Não reconheci este link do YouTube.');fonte={tipo:'youtube',ref:y,nome:''}}
    const m=criar(linhas.map(l=>novaLinha(l.o,l.t)),ti.value.trim(),apple?apple.artista:'',idioma);m.dur=dur;D.op.pend=null;colorirMusica(m);await guardar(m,'m');traduzirMusica(m)}}));lista.scrollIntoView({block:'start'})};
  const mao=titulo=>h('div',{className:'carta'},h('b',{},'Não é nenhuma dessas?'),h('p',{className:'fraco'},'Abra a busca, copie a letra (pode ser com a tradução), volte e toque em Colar.'),h('a',{className:'botao',href:'https://www.google.com/search?q='+encodeURIComponent(titulo.replace(/ - /g,' ')+' letra'),target:'_blank',rel:'noopener'},'1. Procurar a letra na internet'),bt('2. Colar a letra copiada',()=>colarLetra(titulo),'largo forte'),bt('Não dá para copiar? Ler de fotos',()=>lerFotos(titulo),'largo'),arquivo&&bt('Transcrever pelo som',()=>{arquivoPend=arquivo;D.op.pendV={rede:'musica',nome:titulo};ir('video')},'largo'),fonte.tipo==='youtube'&&!apple&&bt('Não é música: é um vídeo falado',()=>{D.op.pendV={rede:'youtube',url:'https://www.youtube.com/watch?v='+fonte.ref,id:fonte.ref,nome:titulo};ir('video')},'largo'));
- async function buscar(texto,sozinho,canal=''){const eu=++vez;lista.replaceChildren();estado.textContent='Procurando a letra…';
-  try{const r=await buscarLetras(texto,dur,canal,apple?[...(apple.nomes||=await nomesDaMusica(apple)),nomeVideo].filter(Boolean):[],apple);if(!vivo||eu!==vez)return;
+ // Sem letra em lugar nenhum: a música não se perde.
+ const guardaAssim=()=>fonte.tipo!=='voz'?bt('Guardar a música e pôr a letra depois',async()=>{const m=criar([],apple?apple.titulo:limparTitulo(nomeVideo||campo.value),apple?apple.artista:'');m.dur=dur;if(apple)m.origem='apple';D.op.pend=null;await guardar(m,'m')},'largo'):'';
+ async function buscar(texto,sozinho,canal=''){const eu=++vez;lista.replaceChildren();estado.textContent='Procurando a letra…';foco(true);
+  try{let r;if(apple&&sozinho){r=await pedirLetra();
+    if(!r.length&&nomeVideo&&vivo&&eu===vez){estado.textContent='Procurando a letra pelo nome do vídeo…';r=await buscarLetras(nomeVideo,dur,canal)}
+    // Entre versões da mesma letra, fica a que tem a duração do vídeo achado.
+    if(dur)r=[...r].sort((a,b)=>(serve(b,texto,0)-serve(a,texto,0))||(!!b.syncedLyrics-!!a.syncedLyrics)||(Math.abs(a.duration-dur)>8)-(Math.abs(b.duration-dur)>8))}
+   else r=await buscarLetras(texto,dur,canal);if(!vivo||eu!==vez)return;
    if(sozinho&&r.length&&(serve(r[0],texto,dur)||apple&&[...apple.nomes,nomeVideo].some(n=>n&&serve(r[0],n,dur)))){estado.textContent='Montando a música…';await escolher(r[0]);avisar('Pronto: '+r[0].trackName+', '+r[0].artistName+'. Se a letra não for esta, toque em Opções e Trocar letra.');return}
    estado.textContent=r.length?'Toque na versão certa:':'Não achei a letra de “'+limparTitulo(texto)+'”. Corrija o nome acima (artista e música) e busque de novo.';
    if(!r.length)campo.value=limparTitulo(texto);
-   lista.replaceChildren(...r.map((x,i)=>{const perto=dur&&x.syncedLyrics&&Math.abs(x.duration-dur)<=3;return cartaoM({titulo:x.trackName,artista:x.artistName,fonte:{}},()=>escolher(x),h('small',{style:'padding:0 14px;text-align:right'},[Texto.relogio(x.duration),h('br'),!x.syncedLyrics?'sem tempo':perto?'✓ combina':'com tempo']))}),mao(limparTitulo(texto)))
-  }catch{if(!vivo||eu!==vez)return;estado.textContent=navigator.onLine?'O serviço de letras não respondeu. Tente de novo.':'Para adicionar uma música é preciso internet. Depois ela fica no aparelho.';lista.replaceChildren(bt('Tentar de novo',()=>buscar(texto,sozinho,canal),'largo'),mao(limparTitulo(texto)))}}
+   lista.replaceChildren(...[...r.map((x,i)=>{const perto=dur&&x.syncedLyrics&&Math.abs(x.duration-dur)<=3;return cartaoM({titulo:x.trackName,artista:x.artistName,fonte:{}},()=>escolher(x),h('small',{style:'padding:0 14px;text-align:right'},[Texto.relogio(x.duration),h('br'),!x.syncedLyrics?'sem tempo':perto?'✓ combina':'com tempo']))}),!r.length&&guardaAssim(),mao(limparTitulo(texto))].filter(Boolean));foco(true)
+  }catch{if(!vivo||eu!==vez)return;estado.textContent=navigator.onLine?'O serviço de letras não respondeu. Tente de novo.':'Para adicionar uma música é preciso internet. Depois ela fica no aparelho.';lista.replaceChildren(bt('Tentar de novo',()=>{letraDaApple=null;buscar(texto,sozinho,canal)},'largo forte'),...[guardaAssim(),mao(limparTitulo(texto))].filter(Boolean))}}
  async function usarApple(a){
   if(!a.id)return avisar('Este link é de um álbum, playlist ou artista. Compartilhe uma música só.');
-  const eu=++vez;T.fechar();$('#video').hidden=true;fonte={tipo:'voz',ref:'',nome:''};arquivo=null;lista.replaceChildren();estado.textContent='Lendo a música…';
+  const eu=++vez;T.fechar();$('#video').hidden=true;fonte={tipo:'voz',ref:'',nome:''};arquivo=null;lista.replaceChildren();estado.textContent='Lendo a música…';foco(true);
   try{apple=await musicaApple(a)}catch{if(vivo&&eu===vez)estado.textContent='O Apple Music não respondeu. Tente de novo.';return}
   if(!vivo||eu!==vez)return;if(!apple){estado.textContent='Não achei esta música na loja da Apple. Tente o link do YouTube.';return}
-  apple.quando=Date.now();D.op.pend=apple;salvar();campo.value='';
-  estado.textContent='Apple Music: '+apple.titulo+', '+apple.artista+'. Procurando o vídeo…';candidatos=[];
-  if(D.op.yt)try{const v=await acharVideo(apple);if(v)candidatos=[v]}catch(e){avisar(e.status===403?'A busca do YouTube recusou a chave ou chegou ao limite de hoje.':e.status===400?'A chave do YouTube não é válida. Confira em Ajustes.':'A busca no YouTube falhou.')}
+  apple.quando=Date.now();D.op.pend={...apple};salvar();campo.value='';nomeVideo='';letraDaApple=null;pedirLetra().catch(()=>{});
+  estado.textContent='Apple Music: '+apple.titulo+', '+apple.artista+'. Procurando o vídeo e a letra…';candidatos=[];
+  if(D.op.yt)try{candidatos=await acharVideo(apple)}catch(e){avisar(e.status===403?'A busca do YouTube recusou a chave ou chegou ao limite de hoje.':e.status===400?'A chave do YouTube não é válida. Confira em Ajustes.':'A busca no YouTube falhou.')}
   if(!candidatos.length)candidatos=await videosAbertos(apple);if(!vivo||eu!==vez)return;
   if(!candidatos.length&&D.op.claude)candidatos=await videoPeloClaude(apple);if(!vivo||eu!==vez)return;
   if(candidatos.length)return usarLink(candidatos.shift());
   faltaVideo()}
- function faltaVideo(){lista.dataset.passo='faltavideo';dur=apple.dur;estado.textContent='';lista.replaceChildren(h('div',{className:'carta'},h('b',{},apple.titulo),h('p',{className:'fraco'},apple.artista+' · '+Texto.relogio(apple.dur)),
-  h('p',{},'Falta só o vídeo. Abra o YouTube, escolha a música, toque em Compartilhar e em Copiar link. Depois volte aqui.'),
+ function faltaVideo(){foco(true);lista.dataset.passo='faltavideo';dur=apple.dur;fonte={tipo:'voz',ref:'',nome:''};estado.textContent='';const situ=h('p',{},'Procurando a letra…'),eu=vez;pedirLetra().then(r=>r.length,()=>-1).then(n=>{if(vivo&&eu===vez)situ.textContent=n>0?'✓ A letra já está achada.':n<0?'O serviço de letras não respondeu. Tento de novo quando você seguir.':'Ainda não achei a letra.'});lista.replaceChildren(h('div',{className:'carta'},h('b',{},apple.titulo),h('p',{className:'fraco'},apple.artista+' · '+Texto.relogio(apple.dur)),
+  situ,h('p',{},'Falta o vídeo. Abra o YouTube, escolha a música, toque em Compartilhar e em Copiar link. Depois volte aqui.'),
   h('a',{className:'botao',href:'https://www.youtube.com/results?search_query='+encodeURIComponent(apple.artista+' '+apple.titulo),target:'_blank',rel:'noopener'},'1. Achar no YouTube'),bt('2. Colar link do vídeo',colar,'largo forte'),
   bt('Quero que o app ache sozinho sempre',()=>{ir('ajustes');avisar('Veja “Achar o vídeo sozinho”.')},'largo'),bt('Seguir sem vídeo, com a voz do iPhone',()=>buscar(apple.artista+' - '+apple.titulo,true),'largo')))}
- async function usarLink(ref){const eu=++vez;delete lista.dataset.passo;fonte={tipo:'youtube',ref,nome:''};arquivo=null;dur=0;lista.replaceChildren();estado.textContent='Abrindo o vídeo…';
+ async function usarLink(ref){const eu=++vez;delete lista.dataset.passo;fonte={tipo:'youtube',ref,nome:''};arquivo=null;dur=0;lista.replaceChildren();estado.textContent='Abrindo o vídeo…';foco(true);
   const semNome=x=>{if(vivo&&eu===vez){estado.textContent=x;campo.value='';campo.placeholder='Nome da música e do artista';campo.focus()}};
-  try{await carregarApi()}catch{return semNome('O YouTube não abriu. Confira a internet.')}if(!vivo||eu!==vez)return;
+  try{await Promise.race([carregarApi(),new Promise((_,n)=>setTimeout(n,10000))])}catch{if(!vivo||eu!==vez)return;if(apple){dur=0;return buscar(apple.artista+' - '+apple.titulo,true,apple.artista)}return semNome('O YouTube não abriu. Confira a internet.')}if(!vivo||eu!==vez)return;
   if(yt)try{yt.destroy()}catch{}const alvo=h('div');$('#video').replaceChildren(alvo);$('#video').hidden=false;
   let foi=false;const segue=async v=>{if(foi)return;foi=true;clearTimeout(t);if(!v?.title)v=await nomeDoVideo(ref);if(!vivo||eu!==vez)return;
     if(!v?.title)return semNome('Não consegui ler o nome do vídeo. Escreva a música e o artista e toque em Buscar.');
@@ -229,13 +246,14 @@ TELAS.nova=function(){
   const t=setTimeout(()=>{if(apple&&!foi){foi=true;if(vivo&&eu===vez)buscar(apple.artista+' - '+apple.titulo,true,apple.artista)}else segue()},9000);
   yt=new YT.Player(alvo,{videoId:ref,playerVars:{playsinline:1,rel:0,origin:location.origin},events:{
    onReady(e){if(!vivo||eu!==vez)return;dur=e.target.getDuration()||0;if(apple){nomeVideo=e.target.getVideoData?.()?.title||'';foi=true;clearTimeout(t);return buscar(apple.artista+' - '+apple.titulo,true,apple.artista)}segue(e.target.getVideoData?.()||{})},
-   onError(e){clearTimeout(t);foi=true;if(apple&&candidatos.length&&vivo&&eu===vez)return usarLink(candidatos.shift());semNome(erroVideo(e.data)+' Cole outro link.');vez++;if(apple){$('#video').hidden=true;faltaVideo();estado.textContent='O vídeo que achei não abre mais no YouTube.'}else lista.replaceChildren()}}})}
+   onError(e){clearTimeout(t);if(!vivo||eu!==vez&&!apple)return;foi=true;if(apple&&candidatos.length)return usarLink(candidatos.shift());semNome(erroVideo(e.data)+' Cole outro link.');vez++;if(apple){$('#video').hidden=true;faltaVideo();estado.textContent='O vídeo que achei não abre mais no YouTube.'}else lista.replaceChildren()}}})}
  function usarArquivo(f){const eu=++vez;apple=null;arquivo=f;fonte={tipo:'arquivo',ref:'',nome:f.name};$('#video').hidden=true;$('#video').replaceChildren();yt=null;const nome=f.name.replace(/\.[^.]+$/,'').replace(/^\d+[\s._-]+/,'').replace(/_/g,' ');campo.value=nome;
   const u=URL.createObjectURL(f),a=new Audio();let foi=false;const vai=()=>{if(foi)return;foi=true;dur=isFinite(a.duration)?a.duration:0;URL.revokeObjectURL(u);if(vivo&&eu===vez)buscar(nome,true)};a.onloadedmetadata=a.onerror=vai;setTimeout(vai,3000);a.preload='metadata';a.src=u}
  function enviar(){const v=campo.value.trim();if(!v)return campo.focus();const rd=linkRede(v);if(rd){D.op.pendV=rd;D.op.pend=null;return ir('video')}const a=linkApple(v);if(a)return usarApple(a);const y=Texto.youtube(v);if(y){candidatos=[];if(!/faltavideo/.test(lista.dataset.passo||''))apple=null;usarLink(y)}else if(/^https?:/i.test(v))avisar('Use um link do Apple Music, YouTube, TikTok, Instagram ou Facebook.');else{apple=null;D.op.pend=null;buscar(v)}}
  const colar=async()=>{try{const v=(await navigator.clipboard.readText()).trim();if(!v)throw 0;campo.value=v.slice(0,300);enviar()}catch{campo.focus();avisar('Segure o dedo no campo e toque em Colar.')}};
+ inicio.append(bt('Colar link',colar,'agora forte'),h('p',{className:'fraco',style:'text-align:center'},'Apple Music, YouTube, TikTok, Instagram ou Facebook'),bt('Escolher arquivo de áudio',()=>arq.click(),'agora'),arq,bt('Ler a letra de fotos',()=>lerFotos(),'agora'),bt('Vídeo ou áudio falado',()=>{D.op.pendV={rede:'link',url:''};ir('video')},'agora'));outro.hidden=true;
  tela.append(topo('Nova música',''),h('div',{className:'rolar'},
-  bt('Colar link',colar,'agora forte'),h('p',{className:'fraco',style:'text-align:center'},'Apple Music, YouTube, TikTok, Instagram ou Facebook'),bt('Escolher arquivo de áudio',()=>arq.click(),'agora'),arq,bt('Ler a letra de fotos',()=>lerFotos(),'agora'),bt('Vídeo ou áudio falado',()=>{D.op.pendV={rede:'link',url:''};ir('video')},'agora'),
+  inicio,outro,
   h('form',{className:'linha',style:'margin-top:16px',onsubmit(e){e.preventDefault();campo.blur();enviar()}},campo,h('button',{className:'forte'},'Buscar')),
   estado,lista,h('p',{className:'fraco',style:'font-size:14px;margin-top:24px'},'O app busca a letra, traduz e liga as cores. Para isso, o nome da música vai para serviços de letras (LRCLIB, Lyrics.ovh), para o iTunes, o Wikidata e o TheAudioDB, o link pode ir para o Noembed, e a letra vai para o tradutor MyMemory.')));
  if(D.op.pend&&Date.now()-D.op.pend.quando<36e5){apple=D.op.pend;faltaVideo()}
