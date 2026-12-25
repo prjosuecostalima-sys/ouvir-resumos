@@ -36,7 +36,7 @@ const Bilingue=(()=>{
 async function colarNaMusica(m){let x='';try{x=await navigator.clipboard.readText()}catch{}
  if(Texto.linhas(x).length<2||/^https?:\S+$/.test(x.trim()))return avisar('Copie primeiro a letra inteira, com a tradução se tiver.');
  const r=Bilingue.ler(x),faz=async()=>{const novas=r?r.linhas:separarColada(x);if(!novas.length)return avisar('Não achei a letra no que foi copiado.');if(novas.length===m.linhas.length)novas.forEach((l,i)=>{l.inicio=m.linhas[i].inicio;l.fim=m.linhas[i].fim});else delete m.manual;
-   m.linhas=novas;m.idioma=r?.idioma||acharIdioma(novas.map(l=>l.o).join('\n'))||m.idioma;if(r?.titulo&&(!m.titulo||m.titulo==='Sem título')){m.titulo=r.titulo;m.artista||=r.artista}
+   m.linhas=novas;m.conf=true;m.idioma=r?.idioma||acharIdioma(novas.map(l=>l.o).join('\n'))||m.idioma;if(r?.titulo&&(!m.titulo||m.titulo==='Sem título')){m.titulo=r.titulo;m.artista||=r.artista}
    colorirMusica(m);if(!m.listaMao)classificar(m);T.linha=-1;await salvar();if(location.hash==='#/m/'+m.id)desenhar();else ir('m/'+m.id);avisar(novas.length+' versos prontos.'+(r&&!r.certo?' A letra e a tradução têm números de estrofes diferentes: confira em Editar.':''));traduzirMusica(m)};
  if(r?.titulo&&m.titulo&&contem(r.titulo,m.titulo)<.5&&contem(m.titulo,r.titulo)<.5)return confirmar('A letra copiada é de “'+r.titulo+'”, mas esta música é “'+m.titulo+'”. Colar mesmo assim?','Colar aqui',faz);
  if(m.linhas.length)return confirmar('Trocar a letra de “'+m.titulo+'” pela que você copiou?','Trocar',faz);return faz()}
