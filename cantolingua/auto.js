@@ -314,11 +314,12 @@ async function conferirLetra(m){
  }catch{conferindo.delete(m.id)}}
 TELAS.trocar=function(id){
  const m=musica(id);if(!m)return ir('');T.pausar();let vivo=true;
- const campo=h('input',{type:'text',className:'cresce',value:[m.artista,m.titulo].filter(Boolean).join(' '),'aria-label':'Artista e música'}),estado=h('p',{role:'status'}),lista=h('div');
+ const campo=h('input',{type:'text',className:'cresce',value:[m.artista,m.titulo].filter(Boolean).join(' '),'aria-label':'Artista e música'}),estado=h('p',{role:'status'}),lista=h('div'),fotos=h('div');
  const usar=async r=>{await porLetra(m,r);ir('m/'+id);traduzirMusica(m)};
  const busca=async()=>{lista.replaceChildren();estado.textContent='Procurando…';try{let r=await buscarLetras(campo.value,m.dur);if(!vivo)return;const atual=m.linhas.map(l=>l.o).join('\n'),igual=x=>!!atual&&parecidas(textoDaLetra(x),atual)>=.8,alvo={nomes:[campo.value],dur:m.dur};r=[...r].sort((a,b)=>(igual(a)-igual(b))||(certa(b,alvo)-certa(a,alvo)));estado.textContent=r.length?'Toque na letra certa:':'Não achei. Mude o nome e busque de novo.';
   lista.replaceChildren(...r.map(x=>h('div',{className:'item'},bt([h('b',{},x.trackName),h('small',{},x.artistName+' · '+Texto.relogio(x.duration)+(x.syncedLyrics?'':' · sem tempo')+(igual(x)?' · é a atual':'')),h('br'),h('small',{},(linhasDaLetra(x)[0]?.o||'')+'…')],()=>usar(x),'abrir'))))}catch{if(vivo)estado.textContent='O serviço de letras não respondeu. Tente de novo.'}};
- tela.append(topo('Trocar letra','m/'+id),h('div',{className:'rolar'},h('form',{className:'linha',onsubmit(e){e.preventDefault();campo.blur();busca()}},campo,h('button',{className:'forte'},'Buscar')),estado,lista));
+ tela.append(topo('Letra certa','m/'+id),h('div',{className:'rolar'},h('form',{className:'linha',onsubmit(e){e.preventDefault();campo.blur();busca()}},campo,h('button',{className:'forte'},'Buscar')),estado,lista,
+  h('div',{className:'carta'},h('b',{},'Nenhuma é a certa?'),h('p',{className:'fraco'},'Copie a letra de um site (pode ser com a tradução) ou tire fotos dela. O app traduz e colore.'),h('a',{className:'botao',href:'https://www.google.com/search?q='+encodeURIComponent([m.artista,m.titulo,'letra'].filter(Boolean).join(' ')),target:'_blank',rel:'noopener'},'1. Procurar a letra na internet'),bt('2. Colar a letra copiada',()=>colarNaMusica(m),'largo forte'),bt('Ler a letra de fotos',()=>{fotos.replaceChildren(leitorFotos({idioma:m.idioma,botao:'Usar este texto',aoTerminar:async(l,i)=>{m.linhas=l.map(y=>novaLinha(y.o,y.t));m.idioma=i;m.conf=2;delete m.manual;T.linha=-1;colorirMusica(m);await salvar();ir('m/'+id);traduzirMusica(m)}}));fotos.scrollIntoView()},'largo'),fotos)));
  // O título guardado pode ser o da letra errada: vale o nome do próprio vídeo.
  (async()=>{if(m.fonte.tipo==='youtube'&&m.origem!=='apple'){const v=m.video||(await nomeDoVideo(m.fonte.ref))?.title;if(!vivo)return;if(v){m.video=v;campo.value=limparTitulo(v)}}busca()})();
  return()=>{vivo=false}};
