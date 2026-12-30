@@ -217,7 +217,7 @@ const cartaoM=(m,abrir,...extra)=>h('div',{className:'item'},bt([h('b',{},m.titu
 const TELAS={
  ''(){const f=D.op.filtro,usa=Object.keys(IDIOMAS).filter(i=>(!f||f===i)&&D.musicas.some(m=>m.idioma===i));
   tela.append(topo('Músicas',null,bt('+ Nova',()=>ir('nova'),'forte')),h('div',{className:'rolar'},
-   filtro(),usa.length?usa.map(i=>{const l=D.musicas.filter(m=>m.idioma===i);return[h('h2',{},IDIOMAS[i].nome),l.map(m=>cartaoM(m,()=>abrirMusica(m.id,l.map(x=>x.id)),bt(icone('lixo'),()=>apagarMusica(m,desenhar),'liso lixo',{'aria-label':'Apagar '+m.titulo})))]}).flat(2):h('p',{className:'vazio'},'Nenhuma música aqui ainda. Toque em + Nova.')))},
+   Fila.cartao(),filtro(),usa.length?usa.map(i=>{const l=D.musicas.filter(m=>m.idioma===i);return[h('h2',{},IDIOMAS[i].nome),l.map(m=>cartaoM(m,()=>abrirMusica(m.id,l.map(x=>x.id)),bt(icone('lixo'),()=>apagarMusica(m,desenhar),'liso lixo',{'aria-label':'Apagar '+m.titulo})))]}).flat(2):h('p',{className:'vazio'},'Nenhuma música aqui ainda. Toque em + Nova.')))},
 
  playlists(){const nome=h('input',{type:'text',placeholder:'Nome da playlist',className:'cresce','aria-label':'Nome da playlist'});
   tela.append(topo('Playlists',null),h('div',{className:'rolar'},
@@ -445,7 +445,7 @@ window.addEventListener('hashchange',()=>{if(folha.open)folha.close();desenhar()
 document.addEventListener('DOMContentLoaded',async()=>{
  try{await abrirBanco();const g=await ler('dados','tudo');if(g)D=g;else D.musicas=exemplos();if(g&&!D.op.tela){delete D.op.letra;delete D.op.so}D.op={...PADRAO,...D.op};if(D.op.claude&&!CHAVES.claude.ok(D.op.claude)){if(/^AIza/.test(D.op.claude)&&!D.op.yt)D.op.yt=D.op.claude;D.op.claude=''}await salvar()}
  catch{D.musicas=exemplos();D.op={...PADRAO};avisar('Este navegador não deixou guardar dados. Saia da navegação privada.')}
- desenhar();setTimeout(organizar,1500);navigator.storage?.persist?.().catch(()=>{});
+ desenhar();setTimeout(organizar,1500);if(D.fila?.lendo)D.fila=null;setTimeout(Fila.retomar,2500);navigator.storage?.persist?.().catch(()=>{});
  if('serviceWorker'in navigator&&location.protocol!=='file:'){
   // O app vizinho (ouvir-resumos) isola as páginas desta origem, o que bloqueia o YouTube.
   // Quando o sw.js daqui assume, recarrega uma vez para sair desse isolamento.
