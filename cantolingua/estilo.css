@@ -48,7 +48,10 @@ textarea{min-height:190px;resize:vertical;line-height:1.6}
 .traducao{font-size:calc(var(--letra)*.7);font-weight:500;line-height:1.35;margin-top:4px}
 .palavra{display:inline-block;background:none;min-height:0;padding:0 .04em;border-radius:.2em;font-weight:inherit;margin-inline-end:.24em;text-align:start;max-width:100%;overflow-wrap:anywhere;user-select:none;-webkit-user-select:none}
 .palavra.oculta{color:transparent!important;background:var(--carta2)}
-.so .verso{display:none}.so .verso.ativo{display:flex;min-height:100%;align-items:center}
+.so .verso{display:none}.so .verso.ativo{display:flex;flex:1 0 auto;align-items:center}
+.letra.so{display:flex;flex-direction:column}
+.so .verso.anterior{display:flex;flex:none;opacity:.45;padding:6px 0;--letra:20px}
+.so .anterior .original,.so .anterior .traducao{font-size:var(--letra);font-weight:600;line-height:1.25;margin-top:0}
 .so .verso>.ir{display:none}
 /* controles */
 .controles{flex:none;background:var(--carta);padding:8px var(--lado) calc(10px + var(--baixo))}
@@ -63,9 +66,12 @@ input[type=range]{flex:1;min-width:0;height:36px;accent-color:var(--acao)}
 svg{width:26px;height:26px;fill:currentColor;display:block}
 .suavez{text-align:center;color:var(--amarelo);font-weight:700;font-size:20px;padding:4px}
 /* carro */
-.carro{flex:1;display:grid;grid-template-rows:auto 1fr 1fr 1fr auto;gap:12px;padding:8px var(--lado) calc(14px + var(--baixo));min-height:0}
-.carro .grande{font-size:32px;color:#0b0d16;border-radius:28px;display:flex;align-items:center;justify-content:center;gap:18px}
-.carro .grande svg{width:56px;height:56px}
+.carro{flex:1;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;padding:8px var(--lado) calc(14px + var(--baixo));min-height:0}
+.carro .letra{padding-inline:0}.carro .nome{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.carro .traducao{font-size:calc(var(--letra)*.9);font-weight:650;margin-top:.35em}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.carro .grande{font-size:19px;color:#0b0d16;border-radius:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:112px;padding:8px 4px}
+.carro .grande svg{width:44px;height:44px}
 /* cores e sincronia */
 .paleta{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:10px 0}
 .paleta button{min-height:44px;padding:0;border:4px solid transparent;background-clip:padding-box}
@@ -87,8 +93,7 @@ dialog .largo{width:100%;margin-top:8px}
  .topo{min-height:50px;padding-block:2px}
  .controles{display:flex;gap:14px;align-items:center;padding-block:4px calc(4px + var(--baixo))}.controles>*{flex:1;margin:0}.controles .suavez{flex:none}
  .botoes button{width:44px;height:44px}.botoes .play{width:52px;height:52px}
- .carro{grid-template-rows:auto 1fr auto;grid-template-columns:repeat(3,1fr)}.carro>.linha,.carro>p{grid-column:1/-1}
- .carro .grande{flex-direction:column;font-size:24px}
+ .carro .grande{flex-direction:row;min-height:64px;gap:10px}.carro .grande svg{width:32px;height:32px}
  #video{height:200px;max-width:356px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
