@@ -125,3 +125,4 @@ dialog .largo{width:100%;margin-top:8px}
 .limpa .topo>*,.limpa .controles p,.limpa .controles .abas,.limpa .controles .abas+div,.limpa .controles>button{display:none!important}
 .limpa .controles{background:none}
 body:not(.comvideo) .limpa .topo{display:none}
+.palavra.fora{display:none}

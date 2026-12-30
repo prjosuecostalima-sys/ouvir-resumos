@@ -31,7 +31,7 @@ const Bilingue=(()=>{
   const rod=/^(fonte|source|quelle|obs|nota|observa[cç][aã]o)\s*[:.]/i,pega=i=>{const r=[];for(let k=i+1;k<l.length&&!cab[k]&&!rod.test(l[k]);k++)if(!/^\[.*\]$|^\(?\d+x\)?$/i.test(l[k]))r.push(l[k]);return r},a=pega(or),b=pega(pt);if(!a.length||!b.length)return null;
   const idioma=cab[or]!=='orig'?cab[or]:acharIdioma(a.join('\n')),v=juntar(a,b,idioma);let titulo='',artista='';if(Math.min(or,pt)>0){const p=semEnfeite(l[0]).split(/\s+[—–-]\s+/);titulo=p[0]||'';artista=p.slice(1).join(' - ')}
   return{titulo,artista,idioma,certo:!!v,linhas:v?v.map(([o,t])=>novaLinha(o,t)):a.map((o,i)=>novaLinha(o,b[i]||''))}}
- return{ler}})();
+ return{ler,LIGA}})();
 // Cola a letra copiada numa música que já existe.
 async function colarNaMusica(m){let x='';try{x=await navigator.clipboard.readText()}catch{}
  if(Texto.linhas(x).length<2||/^https?:\S+$/.test(x.trim()))return avisar('Copie primeiro a letra inteira, com a tradução se tiver.');
