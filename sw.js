@@ -1,4 +1,4 @@
-const SHELL = 'shell-v24';
+const SHELL = 'shell-v25';
 const FILES = ['./','index.html','style.css','app.js','manifest.webmanifest','icons/apple-touch-icon.png','icons/icon-192.png','icons/icon-512.png','books/index.json','offline-audio.json'];
 const root = new URL(self.registration.scope);
 self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(SHELL);await c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})));await self.skipWaiting();})()));
@@ -24,6 +24,6 @@ self.addEventListener('fetch',e=>{
       return iso(await shell.match('index.html'))||Response.error();
     }
     try{const r=await fetch(q,{cache:'no-cache'});if(r.ok){try{await shell.put(q,r.clone());}catch{}return iso(r);}}catch{}
-    return iso(await shell.match(q)||await shell.match(q,{ignoreSearch:true})||await(await caches.open('shell-v23')).match(q,{ignoreSearch:true}))||Response.error();
+    return iso(await shell.match(q)||await shell.match(q,{ignoreSearch:true})||await(await caches.open('shell-v24')).match(q,{ignoreSearch:true}))||Response.error();
   })());
 });

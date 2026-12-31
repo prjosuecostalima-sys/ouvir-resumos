@@ -1020,7 +1020,7 @@ function settings() {
     <p class="note" id="s-offaudio" role="status" aria-live="polite">Verificando gravações…</p><div class="row"><button class="btn pri" id="s-allau">Baixar todos os áudios gravados</button><button class="btn" id="s-stopau" hidden>Parar</button></div><p class="note">Para páginas sem gravação, instale e teste a voz inglesa do iPhone. A sincronização e links externos precisam de internet. Mantenha o aplicativo aberto ao baixar pelo Wi-Fi.</p>
     <div class="row"><button class="btn" id="s-dl">Baixar todos os livros agora</button><button class="btn" id="s-copy">Copiar destaques (texto)</button><button class="btn" id="s-cpad">Copiar frases que acrescentei</button></div>
     <div class="row"><button class="btn" data-close>Fechar</button></div>
-    <div class="tiny"><span style="float:left">Versão 24</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
+    <div class="tiny"><span style="float:left">Versão 25</span><label><input type="checkbox" id="s-pao" ${p.pao ? 'checked' : ''}> img</label>${p.pao ? ` <button id="s-paoload">${PAOURL ? 'trocar arquivo' : 'carregar arquivo'}</button>` : ''}</div>`);
   if (BOOK) $('#s-cat').value = (S.cats[BOOK.code] && S.cats[BOOK.code].v) || (S.ub[BOOK.code] ? S.ub[BOOK.code].cat : BOOK.cat || 'egw');
   $('#s-sleep').value = sleepT ? sleepT.min : '0';
   offlineStatus(); audioStatus(); liveStatus(); allAudioStatus();
