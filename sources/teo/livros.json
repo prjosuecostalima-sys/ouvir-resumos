@@ -30,8 +30,13 @@
   "logos": "sytmtctheogulley01"
  },
  "HAS": {
-  "title": "Old Testament Theology: Basic Issues in the Current Debate (4th ed.)",
-  "pt": "Gerhard F. Hasel",
+  "title": "Old Testament Theology: Basic Issues",
+  "pt": "Gerhard F. Hasel · 4th ed.",
+  "logos": ""
+ },
+ "WAL": {
+  "title": "An Old Testament Theology",
+  "pt": "Bruce K. Waltke, with Charles Yu",
   "logos": ""
  }
 }
