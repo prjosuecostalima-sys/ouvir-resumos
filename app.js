@@ -374,11 +374,13 @@ const AU = new Audio(); AU.preload = 'auto';
 let AUI = -1, curURL = null, PRE = null;
 const abase = code => ((INDEX.find(b => b.code === code) || {}).ab || 'audio/');
 const hasAudio = () => !!(BOOK && BOOK.audioT && BOOK.pages[CUR] && BOOK.audioT[BOOK.pages[CUR][0]]);
-async function audioBlob(code, n) {
-  const url = `${abase(code)}${code}/${n}.mp3`;
+// 'v' muda quando a página é regravada; assim o aparelho troca a gravação antiga que estava guardada
+const auUrl = (code, n, T) => `${abase(code)}${code}/${n}.mp3` + (T && T.v ? '?v=' + T.v : '');
+async function audioBlob(code, n, T) {
+  const url = auUrl(code, n, T);
   try {
     const c = await caches.open('audio-' + code); let r = await c.match(url);
-    if (!r) { r = await fetch(url); if (!r.ok) return null; c.put(url, r.clone()); }
+    if (!r) { r = await fetch(url); if (!r.ok) return null; await c.delete(url, {ignoreSearch: true}); c.put(url, r.clone()); }
     return URL.createObjectURL(await r.blob());
   } catch (e) {
     try { const r = await fetch(url); if (r.ok) return URL.createObjectURL(await r.blob()); } catch (e2) {}
@@ -388,12 +390,12 @@ async function audioBlob(code, n) {
 function prefetch(i) {
   if (!BOOK || !BOOK.audioT || i >= BOOK.pages.length) return;
   const n = BOOK.pages[i][0]; if (!BOOK.audioT[n]) return;
-  PRE = {code: BOOK.code, i, p: audioBlob(BOOK.code, n)};
+  PRE = {code: BOOK.code, i, p: audioBlob(BOOK.code, n, BOOK.audioT[n])};
 }
 async function auPlay(i, k) {
   const g = ++GEN, n = BOOK.pages[i][0], code = BOOK.code;
   let url = null;
-  if (BOOK.audioT[n]) url = (PRE && PRE.i === i && PRE.code === code) ? await PRE.p : await audioBlob(code, n);
+  if (BOOK.audioT[n]) url = (PRE && PRE.i === i && PRE.code === code) ? await PRE.p : await audioBlob(code, n, BOOK.audioT[n]);
   PRE = null;
   if (g !== GEN || !PLAY) { if (url) URL.revokeObjectURL(url); return; }
   if (!url) {
@@ -827,7 +829,7 @@ async function hlGo(k) {
   const segs = hlSegs(it);
   if (segs) {
     if (!(HURL && HURL.key === it.b.code + it.n)) {
-      const url = await audioBlob(it.b.code, it.n);
+      const url = await audioBlob(it.b.code, it.n, it.b.audioT[it.n]);
       if (g !== GEN) { if (url) URL.revokeObjectURL(url); return; }
       if (url) { if (HURL) URL.revokeObjectURL(HURL.url); HURL = {key: it.b.code + it.n, url}; AU.src = url; AUI = -1; }
       else return hlSpeak(it, g);
@@ -1136,17 +1138,17 @@ function parseBook(txt, title, pt) {
 // ---------- offline ----------
 async function audioStatus() {
   const el = $('#s-aust'); if (!el || !BOOK || !BOOK.audioT) return;
-  const c = await caches.open('audio-' + BOOK.code), keys = new Set((await c.keys()).map(r => new URL(r.url).pathname.split('/').pop()));
-  const all = Object.keys(BOOK.audioT), ok = all.filter(n => keys.has(n + '.mp3')).length;
+  const c = await caches.open('audio-' + BOOK.code), keys = new Set((await c.keys()).map(r => r.url.split('/').pop()));
+  const all = Object.keys(BOOK.audioT), ok = all.filter(n => keys.has(auUrl(BOOK.code, n, BOOK.audioT[n]).split('/').pop())).length;
   el.textContent = `${ok} de ${all.length} páginas no aparelho.` + (ok === all.length ? ' Pronto para ouvir sem internet.' : ` (O livro inteiro tem uns ${Math.round(all.length * 0.14)} MB.)`);
 }
 let adl = false;
 async function downloadAudio() {
   if (adl || !BOOK || !BOOK.audioT) return; if (!navigator.onLine) return toast('Sem internet agora.');
-  adl = true; const code = BOOK.code, c = await caches.open('audio-' + code), all = Object.keys(BOOK.audioT); let k = 0, fail = 0;
+  adl = true; const code = BOOK.code, c = await caches.open('audio-' + code), T = BOOK.audioT, all = Object.keys(T); let k = 0, fail = 0;
   for (const n of all) {
-    const u = `${abase(code)}${code}/${n}.mp3`;
-    if (!(await c.match(u))) { try { const r = await fetch(u); if (r.ok) await c.put(u, r); else fail++; } catch (e) { fail++; } }
+    const u = auUrl(code, n, T[n]);
+    if (!(await c.match(u))) { try { const r = await fetch(u); if (r.ok) { await c.delete(u, {ignoreSearch: true}); await c.put(u, r); } else fail++; } catch (e) { fail++; } }
     if (++k % 10 === 0) { const el = $('#s-aust'); if (el) el.textContent = `Baixando… ${k} de ${all.length}`; }
   }
   adl = false; audioStatus(); toast(fail ? `Terminou, mas ${fail} páginas falharam. Toque de novo para tentar.` : 'Áudio do livro baixado.');
@@ -1212,7 +1214,7 @@ async function downloadAllAudio(){
             const r=await fetch(f.url,{cache:'reload',headers:{'X-Offline-Download':'1'}});
             const type=r.headers.get('Content-Type')||'';
             if(!r.ok || /text\/html/i.test(type))throw Error('HTTP '+r.status);
-            await c.put(f.url,r);
+            await c.delete(f.url,{ignoreSearch:true});await c.put(f.url,r);
           }
         }catch(e){fail++;}
         done++;audioPackMessage='Baixando gravações: '+done+'/'+m.files.length+' · '+fail+' falha(s).';audioPackUI();
